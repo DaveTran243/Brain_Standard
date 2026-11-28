@@ -2,7 +2,7 @@
 
 A second brain you own: Markdown files in a git repository, a set of rules so everything has its place, and one rule set so any AI can work with it.
 
-**Version 4.4.0** · 15/11/2026 · [Change log](CHANGELOG.md) · [Architecture (DAB 4.2)](docs/architecture.md) · [Glossary](docs/glossary.md) · [version 2.2.1](archive/2.2.1/README.md)
+**Version 4.5.0** · 29/11/2026 · [Change log](CHANGELOG.md) · [Architecture (DAB 4.2)](docs/architecture.md) · [Glossary](docs/glossary.md) · [version 2.2.1](archive/2.2.1/README.md)
 
 **New in 4.4:** the **dashboard**: `brain dashboard` serves one read-only page on `127.0.0.1` with the brain's four golden signals (traffic, latency, errors, saturation), the rules broken with the command that fixes each, projects, activity and knowledge ([docs/dashboard.md](docs/dashboard.md)). It never writes; no migration.
 
@@ -169,7 +169,7 @@ Every parameter, from folder paths and thresholds to the assistant's name, label
 
 ```toml
 [brain]
-version = "4.4.0"
+version = "4.5.0"
 vault = "vault"
 
 [clarify]

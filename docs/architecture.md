@@ -850,11 +850,13 @@ agent_line   = stamp " (agent) " title " · " grade " · up to " reach_name " �
 rejected_line = stamp " rejected · " grade " · " file_name " · " source
 turn_line    = stamp " " turn_type " · " summary
 task_line    = "- [" (" " | "x") "] " verb " …" [" · @" context] [" · ~" minutes "'"] [" · [[" project "]]"] [" · #" issue] [assignment]
-assignment   = " · " label ":" level " · assigned " date [" · done " date]
+assignment   = " · " label ":" level " · assigned " date [" · " id_key ":" task_id] [" · done " date]
+task_id      = id_prefix 1*hex                 (made by brain assign: id_prefix + id_length hex characters; read: a letter, then letters, digits, "-")
 result_line  = stamp " (" result_channel ") Result \"" task "\": " result
 jdex_line    = "- " AC.ID " " name " · location: " path [" · project: [[…]]"] [" · repo: …"] [" · board: …"] " · status: " status
 
 channel      = "hand" | "voice" | "telegram" | "mcp" | "export" | "javis" | …
+id_key       = "id"                            ([assistant] id_key; id_prefix "t", id_length 4)
 label        = "@javis"                        ([assistant] label)
 level        = "suggest" | "auto" | "full"     ([assistant] levels)
 turn_type    = "task" | "idea" | "file" | "drop"   ([turn] types)
@@ -862,7 +864,7 @@ reach_name   = "flashcard" | "literature" | "fleeting (unverified)"   ([gates.re
 result_channel = "javis"                       ([assistant] result_channel)
 ```
 
-`notes.DATED_LINE_RE` (`^- \[(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?\]`) is shared by the Inbox, `rejected.md` and `turns.md` to read dates. A done task is `- [x]`. Internal links look like `[[note-name]]` (`notes.LINK_RE`).
+`notes.DATED_LINE_RE` (`^- \[(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?\]`) is shared by the Inbox, `rejected.md` and `turns.md` to read dates. A done task is `- [x]`. A task has an id only after `brain assign` (4.6.0): ` · id:t3fa9` after `assigned <date>`; `brain report` takes the id or the position, and a line written by hand never gets one. Internal links look like `[[note-name]]` (`notes.LINK_RE`).
 
 ### 8.3 Trust model and gates
 
@@ -922,6 +924,19 @@ Every rule has a code that docs, tests, CLI messages and (later) the retrieval i
 | AC-03 | Warning | stopped project | No `stop_reason` | `AC-03 · <f>: stopped project should record a stop_reason` | |
 | AS-01 | Error | open labelled next action | No level, or a level outside `[assistant] levels` | `AS-01 · next action line n: @javis needs a level (…)` | `assistant.label`, `assistant.levels` |
 | AS-02 | Warning | open labelled next action | `assigned` older than `stale_after_days` | `AS-02 · next action line n: assigned n days ago …` | `assistant.stale_after_days` |
+| G4-01 | Warning | literature, permanent (`[checks] card_lanes`) | `cards` is a whole number above 0, a readable `grade`, credibility outside `gates.card_credibility` | `G4-01 · <f>: has 2 cards but grade B3; cards need credibility 1–2` | `checks.g4_cards`, `checks.card_lanes` |
+| G4-02 | Warning | as G4-01 | `cards` above 0, a readable `grade`, past `valid_until` | `G4-02 · <f>: has 2 cards but is past its valid_until date (…)` | `checks.g4_cards` |
+| JD-01 | Warning | a real line of the JDex index | `location:` is relative to the vault and the folder is missing | `JD-01 · <index>: 51.03 run-logs points to Code/51 X/51.03 run-logs/, which does not exist` | `checks.jd_index`, `drive.jd_index` |
+| JD-02 | Warning | a folder `NN.NN …` in `paths.code`, at most 2 deep, category inside `johnny_decimal.area` | No line with that number in the index | `JD-02 · Code/51 X/51.04 data: folder has no line in <index>` | `checks.jd_index` |
+| FM-01 | Warning | notes in `checks.frontmatter_lanes` | First line `---` and no closing `---` | `FM-01 · <f>: frontmatter opens with --- but never closes; its keys are not read` | `checks.unclosed_frontmatter` |
+| VD-02 | Warning | notes in `checks.valid_until_lanes` | `valid_until` is not empty and not YYYY-MM-DD or YYYY-MM | `VD-02 · <f>: valid_until '…' is not a date (YYYY-MM-DD or YYYY-MM)` | `checks.unreadable_dates` |
+| EX-04 | Warning | active project | `due` is not empty and not a date | `EX-04 · <f>: due '…' is not a date (YYYY-MM-DD or YYYY-MM)` | `checks.unreadable_dates` |
+| VR-01 | Warning | `brain.toml` | First number of `brain.version` differs from the CLI's, either way | `VR-01 · brain.toml: this brain records version 3.9.0, the CLI is 4.6.0; once the brain works with this CLI, set version = "4.6.0" under [brain] in brain.toml` | `checks.version_drift` |
+| AS-03 | Warning | every next action line | Two lines with the same id, or an `id:` of digits only | `AS-03 · next action line 7: id t3fa9 is also on line 3` | `checks.task_ids` |
+| VR-02 | Note | `brain.toml` | Second number differs (third is ignored) | `Note: VR-02 · brain.toml: this brain records version 4.4.0, the CLI is 4.6.0; set version = "4.6.0" under [brain] in brain.toml` | `checks.version_drift` |
+| CK-01 | Note | `[checks]` | At least one on/off key is `false` | `Note: CK-01 · brain.toml: rules turned off in [checks]: jd_index, task_ids; brain check does not run them` | none |
+
+Rules added in 4.6.0 (ADR-22): all warnings or notes, never errors; each runs after the older ones, in the order FM-01, VD-02, EX-04, G4-01, G4-02, JD-01, JD-02, AS-03, VR-01, so a vault with no new finding prints exactly what 4.5.0 printed. A **Note** is not a finding: only `brain check` prints it (`checks.hints()`, ADR-24), after the result, and it changes neither the warning count nor the exit code. G4 skips a note with no `grade`, as G2 and G3 do. JD-01 and JD-02 read the index with `drive.jd_entries()`: lines under a heading that holds a word of `drive.jd_example_headings` (default `format`) are examples, not real numbers (ADR-23), so the template's `51.03 run-logs` example raises nothing. They are silent when there is no index file, skip a line that carries `johnny_decimal.closed_mark`, a line with no `location:` and an absolute or out-of-vault location, and never open a file in the folders. Trade-off: a real heading that contains the word "format" hides the lines under it (a miss, never a false alarm); change `jd_example_headings` if that matters. Each switch of `[checks]` turns one rule off; there is no switch for all of them.
 
 Notes: G2 and G3 apply only when a note has a `grade`, because literature and permanent notes the owner writes from sources they read themselves don't go through the gates. The limits on projects and next actions were removed in 2.2.0. The 3.0 codes map to these as K1→G1, K2→G2, K3→G3, TT→KN, KD→VD, HD→AC, TH→EX, JV→AS ([glossary.md](glossary.md)).
 
@@ -958,7 +973,13 @@ Notes: G2 and G3 apply only when a note has a `grade`, because literature and pe
 | `gates.reach_names.*` | Strings | `flashcard`, `literature`, `fleeting (unverified)` | Inbox lines, `submit` output |
 | `execution.warn_milestone_without_board` | Boolean | `true` | EX-01 |
 | `execution.warn_project_without_task` | Boolean | `true` | EX-02 |
-| `johnny_decimal.area`, `max_categories` | String, integer | `"50-59"`, 10 | Not used yet (F10) |
+| `johnny_decimal.area`, `max_categories` | String, integer | `"50-59"`, 10 | `area`: JD-02 (4.6.0); `max_categories`: not used yet |
+| `johnny_decimal.closed_mark` | String | `"⛔"` | JD-01 |
+| `checks.g4_cards`, `jd_index`, `unclosed_frontmatter`, `unreadable_dates`, `version_drift`, `task_ids` | Boolean | `true` | One switch per rule (G4; JD; FM-01; VD-02, EX-04; VR-01, VR-02; AS-03), read by `checks.rule_on()`; CK-01 names those that are `false` |
+| `checks.card_lanes`, `frontmatter_lanes`, `valid_until_lanes` | Lists of `[paths]` keys | `literature`, `permanent`; five lanes; `literature`, `permanent`, `inbox_agent` | G4; FM-01; VD-02 |
+| `drive.jd_index` | Path, relative to the vault | `"Code/50 System/50.00 Index (JDex).md"` | `drive`, and JD-01, JD-02 even when `drive.enabled` is false |
+| `drive.jd_example_headings` | List | `["format"]` | `drive.jd_entries`, JD-01, JD-02 |
+| `assistant.id_key`, `id_prefix`, `id_length` | String, string, integer | `"id"`, `"t"` (starts with a letter), 4 | `assign` (adds the id), `report`, AS-03 |
 | `assistant.name` | String | `"Javis"` | Messages, help |
 | `assistant.label` | String | `"@javis"` | `assign`, `assigned`, `report`, AS-01, the guard |
 | `assistant.levels` | List, lowest first | `suggest`, `auto`, `full` | `assign`, `assigned --level`, AS-01, the plugin |
@@ -1061,6 +1082,9 @@ CI (`.github/workflows/ci.yml`) runs the suite on every push to `main` and every
 | `test_check_assignment_rules` | F16, AS-01, AS-02 |
 | `test_weekly_counts_assignments` | F17 |
 | `tests/test_javis_plugin.py` (24 runs) | F18: tools run the right CLI command, `min_mode`, `brain_submit` from record text, the guard blocks permanent notes, agent items, templates and labels, guard paths from configuration; the Claude Code hook |
+| `tests/test_rules.py` (61) | 4.6.0: every rule of G4, JD, FM-01, VD-02, EX-04, VR (right case, wrong case, switch off, no error), the template vault has no finding and no note, `hints()` and its `Note:` lines (not counted, same exit code), CK-01, no socket, no file written, `BRAIN_NOW` |
+| `tests/test_task_ids.py` (29) | 4.6.0: `assign` adds and keeps ids and touches one line, `report` by id or number, unknown id exits 2, AS-03, id settings |
+| `tests/test_golden_45.py` (3) | 4.6.0: `check`, `assign`, `assigned`, `report <n>`, `weekly`, `kg build` equal 4.5.0's (captured at f606799) once the id segment is taken out |
 | `tests/test_migrate.py` (6) | F20: dry run changes nothing; config, files, frontmatter and lines converted; lines only in their own files; the migrated brain works; idempotent |
 
 No tests yet for: G1-02 and G1-03 inside `check`; G2-01; G3-01; KN-02; AC-01; AC-03; EX-03; `strict = false`; finding the root through `BRAIN_ROOT`.
@@ -1222,6 +1246,38 @@ Each ADR records the context, the decision, the options considered and the conse
 - **Context:** The brain's measures were only readable one command at a time (`brain check`, `brain weekly`, `brain kg stats`); a backlog could grow for two weeks before the Weekly Review showed it.
 - **Decision:** `brain dashboard` serves one page on `127.0.0.1` ([dashboard.md](dashboard.md)). It reads the vault (dated lines, notes, `checks.check`, the graph and the platform map) and answers `GET` only; every change still goes through the `brain` commands and the trust gates, so the page shows the command to copy. The top row is the brain's four golden signals (traffic, latency, errors, saturation, after Google's SRE book); no score, no target, no streak. `GET /api/state` returns a presentation-neutral contract (`schema: 1`).
 - **Consequences:** Stopping the dashboard loses nothing; there is no new source of truth (ADR-01). Another host must be named with `--host`, and the command warns. A brain with a server can fill the same contract from its API without changing the page.
+
+### ADR-22 · Framework for the new rules: warning level, family codes, one switch per rule in `[checks]`, appended to `check()`
+
+- **Status:** Accepted (Dave, 28/11/2026). Built in M1 of 4.6.0. SAD ADR-01.
+- **Context:** Six new rules (G4, JD, FM, VD-02, EX-04, VR) and AS-03 must be warnings, each with a code and an off switch, on by default (FR-08). `check()` returns `(errors, warnings)` and `cmd_check`, `cmd_turn`, the dashboard and `update_brain.py` use it.
+- **Decision:** A new `[checks]` table with one boolean per rule (`g4_cards`, `jd_index`, `unclosed_frontmatter`, `unreadable_dates`, `version_drift`, `task_ids`), all `true`, read through `checks.rule_on()`. Codes follow the existing families (`G4-01`, `VD-02`, `EX-04`, `AS-03`) plus `JD`, `FM`, `VR`. The findings are appended after KG-01 in a fixed order; the new rules share one read of each lane per call.
+- **Options considered:** one `disabled = [...]` list (a single switch for many rules, against FR-08); switches spread over `[gates]`, `[johnny_decimal]` (hard to find); the DAB risk numbers R10, R12, R13 as codes (clash with the risk list); inserting the new findings by family.
+- **Consequences:** The new rules sit in one place in `defaults.toml`; the output of a vault with no new finding is the same as 4.5.0's. Raising a rule to an error needs its own ADR (FR-09).
+
+### ADR-23 · JD rules read the index through `drive.jd_entries()` and skip example lines marked by a heading; the template vault stays as it is
+
+- **Status:** Accepted (Dave, 28/11/2026). Built in M1 of 4.6.0. SAD ADR-02.
+- **Context:** The template's JDex has `51.03 run-logs · location: Code/51 Project name/…` under `## Line format`, and that folder does not exist. `drive.jd_entries()` already skips lines under a heading with the word "format" (hard-coded).
+- **Decision:** JD-01 and JD-02 use `drive.jd_entries()` and `[drive] jd_index`; the word list moves to `[drive] jd_example_headings = ["format"]`. Five rules against false alarms: no index file means silence; a line with `johnny_decimal.closed_mark` is not checked for a missing folder; only a `location:` relative to the vault is checked (an absolute one depends on the machine; one that leaves the vault is never opened); a line with no `location:` is skipped; the reverse direction looks only at folders named `NN.NN …` in `paths.code`, at most 2 deep, in `johnny_decimal.area`.
+- **Options considered:** add a sample folder to the template; edit the example line in the template; hard-code `51.03`.
+- **Consequences:** The template vault and brains made from it raise nothing (the vault does not change, so `brain index` still reads 5 notes, 14 sections). A real heading with the word "format" hides the lines below it (a miss, not a false alarm).
+
+### ADR-24 · Gentle reminders come from `checks.hints()` and only `brain check` prints them; it also names the `[checks]` switches that are off
+
+- **Status:** Accepted (Dave, 28/11/2026). Built in M1 of 4.6.0. SAD ADR-03.
+- **Context:** Dave chose a separate `Note:` line, after the result, not a warning, no change of exit code (26/11). A rule could be switched off by editing `brain.toml` without anyone seeing it (TM-01).
+- **Decision:** `hints(brain) -> list[str]` returns VR-02 (second version number differs), then CK-01: one line that lists every on/off key of `[checks]` that is `false`. `cmd_check` prints each as `Note: <hint>` after `print_findings`. CK-01 has no switch of its own. Rules and `hints()` read a switch through the same `rule_on()`. `brain turn`, the dashboard (`schema: 1`) and `update_brain.py` do not call it; the MCP tool `brain_check` gets the lines because it runs `brain check`.
+- **Options considered:** `brain turn` also prints notes (noise every turn); a third list from `check()` (changes its signature); a field in the dashboard; no reminder; `brain.toml` under the write guard.
+- **Consequences:** `check()` and its callers do not change. Switching a rule off is still allowed but is no longer silent: every `brain check` says so until it is on again. `git diff` still shows who edited `brain.toml`. A brain that only runs `brain turn` never sees the notes.
+
+### ADR-25 · Task ids: ` · id:<prefix><hash>` added by `brain assign`; `brain report` takes an id or a position
+
+- **Status:** Accepted (Dave, 28/11/2026). Built in M1 of 4.6.0. SAD ADR-04.
+- **Context:** `brain report <n>` points at a position in a filtered list, so it can point at the wrong task when Next Actions changes (R14). Dave: an optional id, no migration, added when `brain assign` runs, no command to create a task (10/11 and 26/11).
+- **Decision:** `assign` appends ` · id:<id>` after `assigned <date>` when the line has none (it keeps an existing one). The id is `id_prefix` (starts with a letter, default `t`) plus `id_length` (4) hex characters of `sha1(stamp|line|n)`, with `n` raised until the id is unused in the file. `report`: an argument of digits only is a position, anything else is an id of an open task at or below `--level`; no match exits 2 and writes nothing. AS-03 warns about a duplicate id or an id of digits only. The knowledge graph, the guard and `migrate` ignore the segment.
+- **Options considered:** a counter (`t1`, `t2`; reused after a delete); an id by date; a random id (not testable); an Obsidian `^id` at the end of the line (clashes with `· done`); the id at the start of the line (becomes part of the graph title).
+- **Consequences:** No file format change and no migration; still a y version. Tasks written by hand and unassigned have no id. Ids are fixed by `BRAIN_NOW` in tests.
 
 ## 10. Quality requirements
 

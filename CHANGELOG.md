@@ -2,6 +2,26 @@
 
 Versions are x.y.z: x goes up when the main flow changes shape or a migration is needed, y when a mechanism is added without breaking the flow, z for fixes to numbers, labels and wording. The newest version is at the top. Entries before 4.0 use the names of their time; [docs/glossary.md](docs/glossary.md) maps them to the current ones.
 
+## Unreleased
+
+Version 4.6.0, milestone M1 · new rules and task ids. Mechanisms are added, the flow is unchanged; nothing to migrate.
+
+### Added
+- Seven new rules, all warnings, never errors, each after the older ones (FR-01 to FR-09; DAB 8.4, ADR-22):
+  - `G4-01`, `G4-02` (FR-01): a literature or permanent note with `cards` above 0 and a `grade` needs credibility 1–2 and must not be past `valid_until`.
+  - `JD-01`, `JD-02` (FR-02): the Johnny Decimal index and the folders agree. The index is read with `drive.jd_entries()`; lines under a "format" heading are examples; the template vault raises nothing (ADR-23).
+  - `FM-01` (FR-03): frontmatter that opens with `---` and never closes.
+  - `VD-02`, `EX-04` (FR-04): a `valid_until` or an active project's `due` that is not a date.
+  - `VR-01` (FR-05): the first number of `version` in `brain.toml` differs from the CLI's. The message says to set the `version` line in `brain.toml`.
+  - `AS-03` (FR-10): two next actions with the same id, or an id of digits only.
+- `Note:` lines after the result of `brain check` (FR-06, ADR-24): `VR-02` when the second version number differs, and `CK-01`, one line naming the `[checks]` switches that are turned off, so a rule cannot be switched off unseen (TM-01). A note is not a warning and does not change the exit code; `brain turn` and the dashboard do not show it.
+- `[checks]` in `defaults.toml` (FR-08): one on/off key per rule, all on by default, and the lists `card_lanes`, `frontmatter_lanes`, `valid_until_lanes`; `[drive] jd_example_headings`; `[johnny_decimal] closed_mark`.
+- Task ids (FR-10 to FR-13, ADR-25): `brain assign` adds ` · id:t3fa9` to the line it assigns; `brain assigned` shows it; `brain report` takes an id or a position; the MCP tool `brain_report` takes `id` or `number`. `[assistant] id_key`, `id_prefix`, `id_length`. A task with no id works as before.
+- `tests/test_rules.py`, `tests/test_task_ids.py`, `tests/test_golden_45.py` (output equal to 4.5.0's once the id is taken out).
+
+### Changed
+- `drive.jd_entries()` reads the example headings from `[drive] jd_example_headings` (default `["format"]`, so nothing changes) and each entry now carries its `line`.
+
 ## 4.5.0 · 29/11/2026
 
 Search (milestones M1 and M2 of the search round), one command to update a brain from the standard, and a hardened release. Minor version: mechanisms are added, the flow is unchanged; nothing to migrate.

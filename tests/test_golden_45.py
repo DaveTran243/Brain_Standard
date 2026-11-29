@@ -3,6 +3,7 @@ report <n>, weekly and kg build print what 4.5.0 printed. The fixtures in tests/
 4.5.0 release commit (f606799) before the M1 code changed, on the template vault only."""
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_brain import BrainTestCase  # noqa: E402
 
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "golden-4.5"
+ID_SEGMENT = re.compile(r" · id:t[0-9a-f]{4}")   # the one thing 4.6.0 adds: brain assign puts an id on the line it assigns
 TASKS = ("- [ ] Call the accountant · @home · ~15'\n- [ ] Draft the quarterly report\n"
          "- [ ] Book a meeting room · @office\n")
 
@@ -41,11 +43,18 @@ def scenario(case: BrainTestCase) -> dict[str, str]:
 
 class GoldenTest(BrainTestCase):
     def test_outputs_equal_4_5_0(self):
+        """Every output equals 4.5.0's once the id segment of the assigned line is taken out."""
         got = scenario(self)
         for name, text in got.items():
             with self.subTest(name):
                 want = (GOLDEN / f"{name}.txt").read_text(encoding="utf-8")
-                self.assertEqual(text, want)
+                self.assertEqual(ID_SEGMENT.sub("", text), want)
+
+    def test_only_the_assigned_line_gained_an_id(self):
+        got = scenario(self)
+        self.assertEqual(len(ID_SEGMENT.findall(got["next-actions-after-assign"])), 1)
+        self.assertEqual(len(ID_SEGMENT.findall(got["next-actions-after-report"])), 1)
+        self.assertEqual(len(ID_SEGMENT.findall(got["inbox-after-report"])), 0)
 
     def test_fixtures_have_no_extra_files(self):
         got = scenario(self)

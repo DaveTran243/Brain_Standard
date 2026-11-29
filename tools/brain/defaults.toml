@@ -97,6 +97,9 @@ label = "@agent"                    # written on a next action as @agent:<level>
 levels = ["suggest", "auto", "full"]   # lowest first; a level is the ceiling for a task
 stale_after_days = 7                # AS-02
 result_channel = "assistant"        # channel of the result line written to the Inbox by brain report
+id_key = "id"                       # brain assign adds " · id:<id>" to the line it assigns (ADR-25); brain report takes it
+id_prefix = "t"                     # must start with a letter, so an id made here is never only digits
+id_length = 4                       # hex characters after the prefix
 
 [assistant.plugin]
 timeout_seconds = 60                # a brain command run by an integration is stopped after this

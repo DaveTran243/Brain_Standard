@@ -376,7 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_assigned)
 
     p = sub.add_parser("report", help=f"{name} reports an assigned task done; the result goes to the Inbox")
-    p.add_argument("number", type=int, help="position in brain assigned")
+    p.add_argument("number", help="position in brain assigned, or the task's id")
     p.add_argument("result", nargs="+")
     p.add_argument("--level", help=f"{levels}: the same --level used with brain assigned")
     p.set_defaults(fn=cmd_report)

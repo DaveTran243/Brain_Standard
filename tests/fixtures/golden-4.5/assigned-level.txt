@@ -1,0 +1,2 @@
+exit 0
+Nothing is assigned to the assistant at level suggest or below.

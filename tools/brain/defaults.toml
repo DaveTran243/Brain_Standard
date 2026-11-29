@@ -85,9 +85,23 @@ fleeting = "fleeting (unverified)"
 warn_milestone_without_board = true    # EX-01
 warn_project_without_task = true       # EX-02
 
+[checks]
+# The rules added in 4.6.0 (ADR-22, docs/architecture.md 8.4). All of them are warnings, never errors. Each rule has one
+# on/off switch, on by default; there is no switch for all of them. brain check prints "Note: CK-01 ..." while a switch is off.
+g4_cards = true                     # G4-01, G4-02: a note with cards needs credibility 1-2 and must not be past valid_until
+jd_index = true                     # JD-01, JD-02: the Johnny Decimal index and the folders agree
+unclosed_frontmatter = true         # FM-01: frontmatter that opens with --- and never closes
+unreadable_dates = true             # VD-02, EX-04: a valid_until or due that is not a date
+version_drift = true                # VR-01 (major differs, warning) and VR-02 (minor differs, a Note)
+task_ids = true                     # AS-03: two next actions with the same id, or an id of digits only
+card_lanes = ["literature", "permanent"]        # G4: keys of [paths] whose notes may carry cards
+frontmatter_lanes = ["inbox_agent", "literature", "permanent", "fleeting", "projects"]   # FM-01: keys of [paths]
+valid_until_lanes = ["literature", "permanent", "inbox_agent"]                           # VD-02: keys of [paths]
+
 [johnny_decimal]
-area = "50-59"
+area = "50-59"                      # JD-02 looks at folders whose category number is inside this range
 max_categories = 10
+closed_mark = "⛔"                  # JD-01 skips an index line that carries this mark (a closed category or number)
 
 [assistant]
 # Platform-neutral: any agent (Javis OS, OpenClaw, Hermes, n8n, Claude…) follows up through the shared tools in
@@ -97,6 +111,9 @@ label = "@agent"                    # written on a next action as @agent:<level>
 levels = ["suggest", "auto", "full"]   # lowest first; a level is the ceiling for a task
 stale_after_days = 7                # AS-02
 result_channel = "assistant"        # channel of the result line written to the Inbox by brain report
+id_key = "id"                       # brain assign adds " · id:<id>" to the line it assigns (ADR-25); brain report takes it
+id_prefix = "t"                     # must start with a letter, so an id made here is never only digits
+id_length = 4                       # hex characters after the prefix
 
 [assistant.plugin]
 timeout_seconds = 60                # a brain command run by an integration is stopped after this
@@ -116,7 +133,8 @@ write_tools = ["Write", "Edit", "MultiEdit", "NotebookEdit"]   # Claude Code's; 
 enabled = false
 root = ""                      # e.g. "D:/" or "~/brain-platform"
 inbox = ""                     # where a produced file with no home yet is saved, e.g. "D:/Brain/00-Inbox"
-jd_index = "Code/50 System/50.00 Index (JDex).md"   # relative to the vault; JD numbers are attached to their locations
+jd_index = "Code/50 System/50.00 Index (JDex).md"   # relative to the vault; JD numbers are attached to their locations; JD-01 and JD-02 read it too
+jd_example_headings = ["format"]    # lines under a heading with one of these words are examples, not real numbers (ADR-23)
 skip = [".git", "node_modules", "__pycache__", ".dart_tool", "build", ".idea", ".venv", "venv", "dist", ".next", ".pytest_cache", ".mypy_cache", ".gradle", ".cache", "$RECYCLE.BIN", "System Volume Information"]
 skip_files = ["pagefile.sys", "hiberfil.sys", "swapfile.sys", "DumpStack.log.tmp", "desktop.ini", "Thumbs.db", ".DS_Store"]
 bulk_files = 200               # a folder with more files than this is a dataset: one node with counts, no file nodes

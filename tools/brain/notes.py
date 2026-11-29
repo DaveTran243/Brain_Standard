@@ -50,6 +50,12 @@ def split_frontmatter(text: str) -> tuple[list[str], list[str]] | None:
     return None
 
 
+def has_unclosed_frontmatter(text: str) -> bool:
+    """True when the first line is --- and no later line closes it: the keys in it are not read (FM-01)."""
+    lines = text.splitlines()
+    return bool(lines) and lines[0].strip() == "---" and split_frontmatter(text) is None
+
+
 def frontmatter(text: str) -> tuple[dict[str, str], str]:
     """Read `key: value` frontmatter between two --- lines. Returns (fields, body)."""
     parts = split_frontmatter(text)
@@ -99,6 +105,11 @@ def expires_on(value: str) -> dt.date | None:
     except ValueError:
         return None
     return None
+
+
+def unreadable_date(value: str) -> bool:
+    """True for a value that is there but is not YYYY-MM-DD or YYYY-MM (VD-02, EX-04); an empty value is fine."""
+    return bool((value or "").strip()) and expires_on(value) is None
 
 
 def note_date(p: Path, fm: dict, date_keys: list[str]) -> dt.date:

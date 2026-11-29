@@ -98,9 +98,12 @@ def _turn(a):
 
 
 def _report(a):
-    if (err := _need(a, "number", "result")):
+    if (err := _need(a, "result")):
         return err
-    return ["report", _s(a, "number"), _s(a, "result")] + _level(a)
+    ref = _s(a, "id") or _s(a, "number")
+    if not ref:
+        return "ERROR: 'id' or 'number' required."
+    return ["report", ref, _s(a, "result")] + _level(a)
 
 
 def _where(a):
@@ -193,11 +196,12 @@ TOOLS = [
     # Read-only on purpose: the only write is the CLI's own bookkeeping, so runs at level suggest can report.
     {"name": "brain_report", "min_mode": "readonly", "argv": _report,
      "description": ("Report an assigned task done: it is checked off and the result goes to the Inbox for the owner "
-                     "to clarify. 'number' is the position from brain_assigned, called with the same max_level. Facts "
-                     "in the result must already be submitted with brain_submit."),
-     "schema": {"type": "object", "properties": {"number": {"type": "string"}, "result": {"type": "string"},
-                                                 "max_level": LEVEL},
-                "required": ["number", "result"]}},
+                     "to clarify. Give 'id' (the id brain_assigned shows, which stays right when the list changes) or "
+                     "'number' (the position from brain_assigned, called with the same max_level). Facts in the "
+                     "result must already be submitted with brain_submit."),
+     "schema": {"type": "object", "properties": {"id": {"type": "string"}, "number": {"type": "string"},
+                                                 "result": {"type": "string"}, "max_level": LEVEL},
+                "required": ["result"]}},
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
 

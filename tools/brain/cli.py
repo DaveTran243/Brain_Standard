@@ -46,6 +46,8 @@ def cmd_submit(brain: Brain, a) -> int:
 def cmd_check(brain: Brain, a) -> int:
     errors, warnings = checks.check(brain)
     print_findings(errors, warnings)
+    for h in checks.hints(brain):             # reminders after the result: not warnings, the exit code does not change
+        print(f"Note: {h}")
     return 1 if errors else 0
 
 
@@ -376,7 +378,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_assigned)
 
     p = sub.add_parser("report", help=f"{name} reports an assigned task done; the result goes to the Inbox")
-    p.add_argument("number", type=int, help="position in brain assigned")
+    p.add_argument("number", help="position in brain assigned, or the task's id")
     p.add_argument("result", nargs="+")
     p.add_argument("--level", help=f"{levels}: the same --level used with brain assigned")
     p.set_defaults(fn=cmd_report)

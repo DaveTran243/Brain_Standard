@@ -1,8 +1,22 @@
 """brain check: every rule, with its code. Returns (errors, warnings)."""
 from __future__ import annotations
 
-from . import assistant, gates, notes
-from .config import Brain
+import os
+import re
+from pathlib import Path
+
+from . import assistant, drive, gates, notes
+from .config import CONFIG_FILE, Brain, defaults
+
+VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
+ABSOLUTE_RE = re.compile(r"^(?:[A-Za-z]:|[/\\~])")
+JD_FOLDER_RE = re.compile(r"^(\d\d)\.\d\d\b")
+
+
+def rule_on(brain: Brain, key: str) -> bool:
+    """One rule switch of [checks]. The rules and hints() read a switch the same way, so the note never disagrees
+    with what brain check actually runs."""
+    return bool(brain.cfg["checks"].get(key, True))
 
 
 def _notes(brain: Brain, key: str):
@@ -115,4 +129,154 @@ def check(brain: Brain) -> tuple[list[str], list[str]]:
             warnings.append("KG-01 · no knowledge graph yet: brain kg build")
         elif behind > brain.cfg["kg"]["max_stale_documents"]:
             warnings.append(f"KG-01 · {behind} documents changed since the knowledge graph was built: brain kg build")
+    warnings += _new_rules(brain)
     return errors, warnings
+
+
+# ---------------------------------------------------------------- rules added in 4.6.0 (ADR-22): warnings only
+
+def _lanes(brain: Brain, keys: list[str], cache: dict) -> list[tuple[Path, str, dict, str]]:
+    """(path, text, frontmatter, body) of the notes in the given [paths] lanes; each lane is read once per check()."""
+    out = []
+    for key in keys:
+        if key not in cache:
+            rows = []
+            for p in notes.list_notes(brain.path(key), brain.cfg["files"]["template_prefix"]):
+                text = notes.read(p)
+                fm, body = notes.frontmatter(text)
+                rows.append((p, text, fm, body))
+            cache[key] = rows
+        out += cache[key]
+    return out
+
+
+def _new_rules(brain: Brain) -> list[str]:
+    """The findings of the rules added in 4.6.0, in a fixed order, so they always come after the older ones."""
+    cfg, today, rel = brain.cfg["checks"], brain.today, brain.rel
+    cache: dict = {}
+    out: list[str] = []
+
+    if rule_on(brain, "unclosed_frontmatter"):                                   # FM-01
+        for p, text, _, _ in _lanes(brain, cfg["frontmatter_lanes"], cache):
+            if notes.has_unclosed_frontmatter(text):
+                out.append(f"FM-01 · {rel(p)}: frontmatter opens with --- but never closes; its keys are not read")
+
+    if rule_on(brain, "unreadable_dates"):                                       # VD-02, EX-04
+        for p, _, fm, _ in _lanes(brain, cfg["valid_until_lanes"], cache):
+            if notes.unreadable_date(fm.get("valid_until", "")):
+                out.append(f"VD-02 · {rel(p)}: valid_until '{fm.get('valid_until')}' is not a date "
+                           "(YYYY-MM-DD or YYYY-MM)")
+        pc = brain.cfg["project"]
+        for p, _, fm, _ in _lanes(brain, ["projects"], cache):
+            if fm.get("status") == pc["active_status"] and notes.unreadable_date(fm.get("due", "")):
+                out.append(f"EX-04 · {rel(p)}: due '{fm.get('due')}' is not a date (YYYY-MM-DD or YYYY-MM)")
+
+    if rule_on(brain, "g4_cards"):                                               # G4-01, G4-02
+        g = brain.gates
+        for p, _, fm, _ in _lanes(brain, cfg["card_lanes"], cache):
+            cards = fm.get("cards", "")
+            parsed = gates.parse_grade(fm.get("grade", ""), g)
+            if not cards.isdigit() or int(cards) <= 0 or parsed is None:
+                continue
+            if parsed[1] not in g["card_credibility"]:
+                out.append(f"G4-01 · {rel(p)}: has {int(cards)} cards but grade {fm['grade'].upper()}; cards need "
+                           f"credibility {gates.span(g['card_credibility'])}")
+            end = notes.expires_on(fm.get("valid_until", ""))
+            if end and today >= end:
+                out.append(f"G4-02 · {rel(p)}: has {int(cards)} cards but is past its valid_until date "
+                           f"({fm.get('valid_until')})")
+
+    if rule_on(brain, "jd_index"):                                               # JD-01, JD-02
+        out += _jd_findings(brain)
+
+    if rule_on(brain, "task_ids"):                                               # AS-03
+        first: dict[str, int] = {}
+        for line, tid in assistant.task_ids(brain):
+            if tid.isdigit():
+                out.append(f"AS-03 · next action line {line + 1}: id {tid} has only digits; an id starts with a letter")
+            elif tid in first:
+                out.append(f"AS-03 · next action line {line + 1}: id {tid} is also on line {first[tid] + 1}")
+            else:
+                first[tid] = line
+
+    if rule_on(brain, "version_drift"):                                          # VR-01
+        drift = _version_drift(brain)
+        if drift and drift[0] == "major":
+            _, have, cli = drift
+            out.append(f"VR-01 · {CONFIG_FILE}: this brain records version {have}, the CLI is {cli}; once the brain "
+                       f'works with this CLI, set version = "{cli}" under [brain] in {CONFIG_FILE}')
+    return out
+
+
+def _jd_findings(brain: Brain) -> list[str]:
+    """JD-01 (an index line whose folder is missing) and JD-02 (a numbered folder with no index line). The index is read
+    with drive.jd_entries(), which skips the example under "Line format". Nothing here opens a file other than the index,
+    and a location outside the vault is never looked at (ADR-23)."""
+    index = brain.cfg["drive"].get("jd_index") or ""
+    if not index or not (brain.vault / index).is_file():
+        return []
+    entries = drive.jd_entries(brain)
+    mark = brain.cfg["johnny_decimal"]["closed_mark"]
+    out = []
+    vault = brain.vault.resolve()
+    for e in entries:
+        loc = e["fields"].get("location", "")
+        if not loc or (mark and mark in e["line"]) or ABSOLUTE_RE.match(loc):
+            continue
+        target = (brain.vault / loc).resolve()
+        if vault not in target.parents and target != vault:
+            continue
+        if not target.exists():
+            out.append(f"JD-01 · {index}: {e['id']} {e['name']} points to {loc}, which does not exist")
+    lo, hi = _area(brain)
+    have = {e["id"] for e in entries}
+    code, prefix = brain.path("code"), brain.cfg["files"]["template_prefix"]
+    for d1 in _subdirs(code, prefix):
+        for d in [d1, *_subdirs(d1, prefix)]:
+            m = JD_FOLDER_RE.match(d.name)
+            if m and lo <= int(m.group(1)) <= hi and d.name[:5] not in have:
+                out.append(f"JD-02 · {brain.rel(d)}: folder has no line in {index}")
+    return out
+
+
+def _subdirs(folder: Path, prefix: str) -> list[Path]:
+    if not folder.is_dir():
+        return []
+    with os.scandir(folder) as it:
+        return sorted((Path(e.path) for e in it if e.is_dir(follow_symlinks=False) and not e.name.startswith(prefix)),
+                      key=lambda p: p.name)
+
+
+def _area(brain: Brain) -> tuple[int, int]:
+    m = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", str(brain.cfg["johnny_decimal"]["area"]))
+    return (int(m.group(1)), int(m.group(2))) if m else (50, 59)
+
+
+def _version_drift(brain: Brain) -> tuple[str, str, str] | None:
+    """("major" | "minor", brain's version, CLI's version) when the first or second number differs; None when the third
+    differs, a version is missing or not x.y.z. The merged configuration gives a brain that records no version the CLI's."""
+    have, cli = brain.cfg["brain"].get("version"), defaults()["brain"]["version"]
+    if not (isinstance(have, str) and VERSION_RE.fullmatch(have) and VERSION_RE.fullmatch(cli)):
+        return None
+    a, b = have.split("."), cli.split(".")
+    if a[0] != b[0]:
+        return "major", have, cli
+    if a[1] != b[1]:
+        return "minor", have, cli
+    return None
+
+
+def hints(brain: Brain) -> list[str]:
+    """Gentle reminders, neither errors nor warnings. brain check prints each as 'Note: <hint>' after its result;
+    nothing else reads them, so the exit code, the warning count and brain turn never change."""
+    out = []
+    if rule_on(brain, "version_drift"):                                          # VR-02
+        drift = _version_drift(brain)
+        if drift and drift[0] == "minor":
+            _, have, cli = drift
+            out.append(f'VR-02 · {CONFIG_FILE}: this brain records version {have}, the CLI is {cli}; '
+                       f'set version = "{cli}" under [brain] in {CONFIG_FILE}')
+    off = [k for k, v in defaults()["checks"].items() if isinstance(v, bool) and not rule_on(brain, k)]
+    if off:                                                                      # CK-01: no switch of its own
+        out.append(f"CK-01 · {CONFIG_FILE}: rules turned off in [checks]: {', '.join(off)}; brain check does not run them")
+    return out

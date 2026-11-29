@@ -46,6 +46,8 @@ def cmd_submit(brain: Brain, a) -> int:
 def cmd_check(brain: Brain, a) -> int:
     errors, warnings = checks.check(brain)
     print_findings(errors, warnings)
+    for h in checks.hints(brain):             # reminders after the result: not warnings, the exit code does not change
+        print(f"Note: {h}")
     return 1 if errors else 0
 
 

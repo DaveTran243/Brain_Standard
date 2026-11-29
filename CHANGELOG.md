@@ -2,7 +2,9 @@
 
 Versions are x.y.z: x goes up when the main flow changes shape or a migration is needed, y when a mechanism is added without breaking the flow, z for fixes to numbers, labels and wording. The newest version is at the top. Entries before 4.0 use the names of their time; [docs/glossary.md](docs/glossary.md) maps them to the current ones.
 
-## Unreleased
+## 4.5.0 · 29/11/2026
+
+Search (milestones M1 and M2 of the search round), one command to update a brain from the standard, and a hardened release. Minor version: mechanisms are added, the flow is unchanged; nothing to migrate.
 
 ### Added · updating a brain automatically
 - `bin/update_brain.py` (standard library) and its PowerShell wrapper `bin/update-brain.ps1`: one command updates a personal brain from the standard.

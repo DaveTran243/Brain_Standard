@@ -1,0 +1,20 @@
+exit 0
+## Metrics · 2026-W43
+
+| Metric | Value |
+| --- | --- |
+| Active projects | 0 |
+| Projects done · stopped | 0 · 0 |
+| Projects past due | 0 |
+| Next actions open · done | 2 · 1 |
+| Inbox items · oldest (days) | 1 · 0 |
+| Fleeting older than 7 days | 0 |
+| New permanent notes in 7 days | 0 |
+| Turns in 7 days | 0 (task 0, idea 0, file 0, drop 0) |
+| Rejected at G1 in 7 days | 0 |
+| Agent items with an incomplete source record | 0% |
+| Items past valid_until | 0 |
+| Assigned to the assistant: open · done in 7 days · stale | 0 · 1 · 0 |
+
+Measures only, never blocks. There is no limit on projects or next actions.
+

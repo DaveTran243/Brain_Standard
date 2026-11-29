@@ -1,0 +1,2 @@
+exit 0
+Knowledge graph: 1 triples (+0 inferred) from 2 documents; 2 read again, 0 removed · rules only

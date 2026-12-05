@@ -4,10 +4,10 @@ Versions are x.y.z: x goes up when the main flow changes shape or a migration is
 
 ## Unreleased
 
-Version 4.6.0, milestone M1 · new rules and task ids. Mechanisms are added, the flow is unchanged; nothing to migrate.
+Version 4.6.0, milestones M1 (new rules and task ids) and M2 (docs match the code, the single-platform plugin removed). Mechanisms are added, the flow is unchanged. One thing to do if you used the removed plugin: see Removed.
 
 ### Added
-- Seven new rules, all warnings, never errors, each after the older ones (FR-01 to FR-09; DAB 8.4, ADR-22):
+- Nine new rules, all warnings, never errors, each after the older ones (FR-01 to FR-09; DAB 8.4, ADR-22):
   - `G4-01`, `G4-02` (FR-01): a literature or permanent note with `cards` above 0 and a `grade` needs credibility 1–2 and must not be past `valid_until`.
   - `JD-01`, `JD-02` (FR-02): the Johnny Decimal index and the folders agree. The index is read with `drive.jd_entries()`; lines under a "format" heading are examples; the template vault raises nothing (ADR-23).
   - `FM-01` (FR-03): frontmatter that opens with `---` and never closes.
@@ -18,6 +18,25 @@ Version 4.6.0, milestone M1 · new rules and task ids. Mechanisms are added, the
 - `[checks]` in `defaults.toml` (FR-08): one on/off key per rule, all on by default, and the lists `card_lanes`, `frontmatter_lanes`, `valid_until_lanes`; `[drive] jd_example_headings`; `[johnny_decimal] closed_mark`.
 - Task ids (FR-10 to FR-13, ADR-25): `brain assign` adds ` · id:t3fa9` to the line it assigns; `brain assigned` shows it; `brain report` takes an id or a position; the MCP tool `brain_report` takes `id` or `number`. `[assistant] id_key`, `id_prefix`, `id_length`. A task with no id works as before.
 - `tests/test_rules.py`, `tests/test_task_ids.py`, `tests/test_golden_45.py` (output equal to 4.5.0's once the id is taken out).
+
+### Added · milestone M2
+- `bin/update_brain.py` reminds, after every run that does not fail (FR-18, ADR-26): the files your brain tracks that the standard once deleted and no longer has (grouped by folder), and the `version` line of `brain.toml` when it differs from the new version. It never edits or deletes anything.
+- `tests/test_repo_hygiene.py` (FR-17, NFR-03, ADR-29): the removed platform's word appears only in history files, `docs/migration.md` points nowhere removed, and `tools/brain/`, `bin/` and `integrations/` import only the standard library.
+- `tests/test_agent_tools.py`, `tests/test_guard.py`: the shared tools, the guard and the Claude Code hook (they replace the plugin's test).
+- `[checks] max_value_chars = 40` (TM-02).
+- `brain report --id=<id>` for an id that starts with `-` (BUG-01).
+- `docs/architecture.md` section 12.0 says what the retrieval layer is in the code, and ADR-26, ADR-29, ADR-30 are added.
+
+### Changed
+- Agent tools (ADR-30, TM-14): every tool declares `writes`, and the MCP `readOnlyHint` is "not `writes`", so `brain_submit` and `brain_report` are no longer labelled read-only. `brain_mcp.py --read-only` keeps its name and tool set and is documented as the suggest level. `brain_submit`'s `file` must resolve to a file inside the brain.
+- `brain_check` and `brain_weekly` return their text inside `<brain-data>`, also when `check` exits 1 (TM-02). A value from a note repeated in a finding is cut to 40 characters and loses control characters.
+- `brain report` refuses, writing nothing, when more than one open next action carries the id (TM-06, exit code 2).
+- CK-01 also names a lane list emptied to `[]` and `[drive] jd_index = ""` (TM-01).
+- JD-01, JD-02 and `brain read` no longer stop on a link loop on Python 3.11 (TM-03).
+- Docs, `vault/AGENTS.md` and the examples are in line with the code: the label is `@agent`, example paths are generic, and the document describing the architecture matches the rules, settings and tests of 4.6.0.
+
+### Removed
+- `integrations/javis/`, its test and the `[assistant.plugin]` settings (FR-14 to FR-16, RK-14). The plugin was an adapter for one agent platform that registered the agent tools and ran its own copy of the write guard on that platform's file tools. Migration: register `integrations/mcp/brain_mcp.py` with that platform as an MCP server instead (see `docs/integrations.md`); remove `[assistant.plugin]` from your `brain.toml` if you set it. The write guard stays for Claude Code only.
 
 ### Changed
 - `drive.jd_entries()` reads the example headings from `[drive] jd_example_headings` (default `["format"]`, so nothing changes) and each entry now carries its `line`.

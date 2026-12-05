@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import socket
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -534,6 +536,63 @@ class SilencedRulesTest(RulesCase):
         self.assertEqual(len(self.warned("VD-02")), 1)
         self.toml("[checks]\nvalid_until_lanes = []\n")
         self.assertEqual(self.warned("VD-02"), [])          # that is why the note must say so
+
+
+class JdLinkTest(RulesCase):
+    """TM-03, the part left after M1: a link loop must not stop brain check, on Python 3.11 (RuntimeError) or 3.13, and
+    JD-02 does not follow a link out of the vault."""
+
+    def link(self, name: str, target) -> Path:
+        path = self.vault / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.symlink_to(target, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("this machine cannot make symbolic links")
+        return path
+
+    def test_jd01_location_through_a_link_loop_is_skipped(self):
+        self.link("Code/loop-a", "loop-b")
+        self.link("Code/loop-b", "loop-a")
+        self.index("- 51.01 stuck · location: Code/loop-a/sub/ · status: in use\n")
+        findings = self.findings()                      # must not raise RuntimeError on 3.11
+        self.assertEqual([w for w in findings[1] if w.startswith("JD-")], [])
+        code, out = self.run_brain("check")
+        self.assertEqual(code, 0, out)
+
+    def test_jd01_a_link_to_itself_is_skipped(self):
+        self.link("Code/51 X/self", "self")
+        self.index("- 51.01 stuck · location: Code/51 X/self/x/ · status: in use\n")
+        self.assertEqual(self.warned("JD-01"), [])
+
+    def test_jd01_still_reports_a_folder_that_is_plainly_missing(self):
+        self.index("- 51.01 gone · location: Code/51 X/51.01 gone/ · status: in use\n")
+        self.assertEqual(len(self.warned("JD-01")), 1)
+
+    def test_jd01_a_link_out_of_the_vault_is_not_looked_at(self):
+        outside = Path(tempfile.mkdtemp())
+        try:
+            self.link("Code/out", outside / "missing")
+            self.index("- 51.01 out · location: Code/out/ · status: in use\n")
+            self.assertEqual(self.warned("JD-01"), [])
+        finally:
+            shutil.rmtree(outside)
+
+    def test_jd02_does_not_follow_a_link_to_a_numbered_folder(self):
+        outside = Path(tempfile.mkdtemp())
+        try:
+            (outside / "51.07 secret").mkdir()
+            self.link("Code/51 X/linked", outside)
+            self.link("Code/51 X/51.08 loop", "51.08 loop")
+            self.assertEqual(self.warned("JD-02"), [])
+            self.assertEqual(self.findings()[0], [])
+        finally:
+            shutil.rmtree(outside)
+
+    def test_jd02_still_reports_a_real_folder_next_to_a_link(self):
+        self.link("Code/51 X/51.08 loop", "51.08 loop")
+        self.write("Code/51 X/51.04 data/x.md", "x")
+        self.assertEqual(len(self.warned("JD-02")), 1)
 
 
 class ValueCutTest(RulesCase):

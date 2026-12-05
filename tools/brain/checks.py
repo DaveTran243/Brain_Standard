@@ -243,10 +243,13 @@ def _jd_findings(brain: Brain) -> list[str]:
         loc = e["fields"].get("location", "")
         if not loc or (mark and mark in e["line"]) or ABSOLUTE_RE.match(loc):
             continue
-        target = (brain.vault / loc).resolve()
+        try:
+            target = (brain.vault / loc).resolve()
+        except (RuntimeError, OSError, ValueError):   # a link loop (RuntimeError before Python 3.13), an odd path: skip it
+            continue
         if vault not in target.parents and target != vault:
             continue
-        if not target.exists():
+        if _is_missing(target):
             out.append(f"JD-01 · {index}: {e['id']} {shown(brain, e['name'])} points to {shown(brain, loc)}, which does not exist")
     lo, hi = _area(brain)
     have = {e["id"] for e in entries}
@@ -257,6 +260,18 @@ def _jd_findings(brain: Brain) -> list[str]:
             if m and lo <= int(m.group(1)) <= hi and d.name[:5] not in have:
                 out.append(f"JD-02 · {brain.rel(d.parent)}/{shown(brain, d.name)}: folder has no line in {index}")
     return out
+
+
+def _is_missing(target: Path) -> bool:
+    """True when nothing is at target. False when something is, and also when it cannot be told (a link loop, no right to
+    look): a finding is made only for a folder that is plainly not there."""
+    try:
+        os.stat(target)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 def _subdirs(folder: Path, prefix: str) -> list[Path]:

@@ -52,6 +52,13 @@ class SafeReadTest(ReadCase):
                 reading.safe_path(b, rel)
 
     @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
+    def test_a_link_loop_is_refused_not_a_crash(self):
+        (self.vault / f"{PERM}/a.md").symlink_to("b.md")
+        (self.vault / f"{PERM}/b.md").symlink_to("a.md")
+        with self.assertRaises(BrainError):    # Refused or 'No note': never the RuntimeError of Python 3.11
+            reading.safe_path(self.brain(), f"{PERM}/a.md")
+
+    @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
     def test_link_leading_out_is_refused(self):
         (self.vault / f"{PERM}/escape.md").symlink_to(self.tmp / "brain.toml")
         with self.assertRaises(reading.Refused):

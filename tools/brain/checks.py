@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from pathlib import Path
 
 from . import assistant, drive, gates, notes
@@ -11,6 +12,18 @@ from .config import CONFIG_FILE, Brain, defaults
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 ABSOLUTE_RE = re.compile(r"^(?:[A-Za-z]:|[/\\~])")
 JD_FOLDER_RE = re.compile(r"^(\d\d)\.\d\d\b")
+
+
+DROPPED_CATEGORIES = {"Cc", "Cf", "Zl", "Zp"}   # control, format (bidi marks…) and line or paragraph separators
+
+
+def shown(brain: Brain, value) -> str:
+    """A value taken from a note, as a finding may repeat it: control characters dropped, cut to
+    [checks] max_value_chars with an ellipsis (TM-02). A note cannot smuggle a line break, a terminal escape or a long
+    instruction into the text an agent or a console reads."""
+    text = "".join(c for c in str(value) if unicodedata.category(c) not in DROPPED_CATEGORIES)
+    limit = brain.cfg["checks"]["max_value_chars"]
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def rule_on(brain: Brain, key: str) -> bool:
@@ -32,6 +45,9 @@ def check(brain: Brain) -> tuple[list[str], list[str]]:
     today = brain.today
     rel = brain.rel
 
+    def v(value) -> str:
+        return shown(brain, value)
+
     # G1 · agent items already in the Inbox
     for p, fm, _ in _notes(brain, "inbox_agent"):
         if missing := gates.missing_fields(fm, g):
@@ -39,9 +55,9 @@ def check(brain: Brain) -> tuple[list[str], list[str]]:
             continue
         r = gates.reach(fm.get("grade", ""), g)
         if r == gates.MALFORMED:
-            errors.append(f"G1-02 · {rel(p)}: grade '{fm.get('grade')}' is malformed")
+            errors.append(f"G1-02 · {rel(p)}: grade '{v(fm.get('grade'))}' is malformed")
         elif r == gates.REJECT:
-            errors.append(f"G1-03 · {rel(p)}: grade {fm.get('grade')} should have been rejected but is in the Inbox")
+            errors.append(f"G1-03 · {rel(p)}: grade {v(fm.get('grade'))} should have been rejected but is in the Inbox")
 
     # G2 · literature with a grade
     for p, fm, _ in _notes(brain, "literature"):
@@ -50,9 +66,9 @@ def check(brain: Brain) -> tuple[list[str], list[str]]:
             continue
         parsed = gates.parse_grade(grade, g)
         if parsed is None:
-            errors.append(f"G2-01 · {rel(p)}: grade '{grade}' is malformed")
+            errors.append(f"G2-01 · {rel(p)}: grade '{v(grade)}' is malformed")
         elif parsed[0] not in g["literature_sources"]:
-            errors.append(f"G2-02 · {rel(p)}: literature needs source {gates.span(g['literature_sources'])}, has {grade}")
+            errors.append(f"G2-02 · {rel(p)}: literature needs source {gates.span(g['literature_sources'])}, has {v(grade)}")
         if not fm.get("archived"):
             errors.append(f"G2-03 · {rel(p)}: no archived copy (archived)")
 
@@ -65,9 +81,9 @@ def check(brain: Brain) -> tuple[list[str], list[str]]:
         if grade:
             parsed = gates.parse_grade(grade, g)
             if parsed is None:
-                errors.append(f"G3-01 · {rel(p)}: grade '{grade}' is malformed")
+                errors.append(f"G3-01 · {rel(p)}: grade '{v(grade)}' is malformed")
             elif parsed[1] not in g["permanent_credibility"]:
-                errors.append(f"G3-02 · {rel(p)}: permanent needs credibility {gates.span(g['permanent_credibility'])}, has {grade}")
+                errors.append(f"G3-02 · {rel(p)}: permanent needs credibility {gates.span(g['permanent_credibility'])}, has {v(grade)}")
         if not fm.get("id"):
             warnings.append(f"KN-02 · {rel(p)}: permanent note has no id")
 
@@ -84,7 +100,7 @@ def check(brain: Brain) -> tuple[list[str], list[str]]:
         for p, fm, _ in _notes(brain, key):
             end = notes.expires_on(fm.get("valid_until", ""))
             if end and today >= end:
-                warnings.append(f"VD-01 · {rel(p)}: past its valid_until date ({fm.get('valid_until')})")
+                warnings.append(f"VD-01 · {rel(p)}: past its valid_until date ({v(fm.get('valid_until'))})")
 
     # AC and EX · projects (no limit on the number of projects or next actions)
     na = brain.path("next_actions")
@@ -106,7 +122,7 @@ def check(brain: Brain) -> tuple[list[str], list[str]]:
                 warnings.append(f"EX-02 · {rel(p)}: active project has no task in Next Actions or on a board")
             end = notes.expires_on(fm.get("due", ""))
             if end and today >= end:
-                warnings.append(f"EX-03 · {rel(p)}: past its due date {fm.get('due')}")
+                warnings.append(f"EX-03 · {rel(p)}: past its due date {v(fm.get('due'))}")
         if status == pc["stopped_status"] and not fm.get("stop_reason"):
             warnings.append(f"AC-03 · {rel(p)}: stopped project should record a stop_reason")
 
@@ -153,6 +169,10 @@ def _lanes(brain: Brain, keys: list[str], cache: dict) -> list[tuple[Path, str, 
 def _new_rules(brain: Brain) -> list[str]:
     """The findings of the rules added in 4.6.0, in a fixed order, so they always come after the older ones."""
     cfg, today, rel = brain.cfg["checks"], brain.today, brain.rel
+
+    def v(value) -> str:
+        return shown(brain, value)
+
     cache: dict = {}
     out: list[str] = []
 
@@ -164,12 +184,12 @@ def _new_rules(brain: Brain) -> list[str]:
     if rule_on(brain, "unreadable_dates"):                                       # VD-02, EX-04
         for p, _, fm, _ in _lanes(brain, cfg["valid_until_lanes"], cache):
             if notes.unreadable_date(fm.get("valid_until", "")):
-                out.append(f"VD-02 · {rel(p)}: valid_until '{fm.get('valid_until')}' is not a date "
+                out.append(f"VD-02 · {rel(p)}: valid_until '{v(fm.get('valid_until'))}' is not a date "
                            "(YYYY-MM-DD or YYYY-MM)")
         pc = brain.cfg["project"]
         for p, _, fm, _ in _lanes(brain, ["projects"], cache):
             if fm.get("status") == pc["active_status"] and notes.unreadable_date(fm.get("due", "")):
-                out.append(f"EX-04 · {rel(p)}: due '{fm.get('due')}' is not a date (YYYY-MM-DD or YYYY-MM)")
+                out.append(f"EX-04 · {rel(p)}: due '{v(fm.get('due'))}' is not a date (YYYY-MM-DD or YYYY-MM)")
 
     if rule_on(brain, "g4_cards"):                                               # G4-01, G4-02
         g = brain.gates
@@ -179,12 +199,12 @@ def _new_rules(brain: Brain) -> list[str]:
             if not cards.isdigit() or int(cards) <= 0 or parsed is None:
                 continue
             if parsed[1] not in g["card_credibility"]:
-                out.append(f"G4-01 · {rel(p)}: has {int(cards)} cards but grade {fm['grade'].upper()}; cards need "
+                out.append(f"G4-01 · {rel(p)}: has {int(cards)} cards but grade {v(fm['grade'].upper())}; cards need "
                            f"credibility {gates.span(g['card_credibility'])}")
             end = notes.expires_on(fm.get("valid_until", ""))
             if end and today >= end:
                 out.append(f"G4-02 · {rel(p)}: has {int(cards)} cards but is past its valid_until date "
-                           f"({fm.get('valid_until')})")
+                           f"({v(fm.get('valid_until'))})")
 
     if rule_on(brain, "jd_index"):                                               # JD-01, JD-02
         out += _jd_findings(brain)
@@ -227,7 +247,7 @@ def _jd_findings(brain: Brain) -> list[str]:
         if vault not in target.parents and target != vault:
             continue
         if not target.exists():
-            out.append(f"JD-01 · {index}: {e['id']} {e['name']} points to {loc}, which does not exist")
+            out.append(f"JD-01 · {index}: {e['id']} {shown(brain, e['name'])} points to {shown(brain, loc)}, which does not exist")
     lo, hi = _area(brain)
     have = {e["id"] for e in entries}
     code, prefix = brain.path("code"), brain.cfg["files"]["template_prefix"]
@@ -235,7 +255,7 @@ def _jd_findings(brain: Brain) -> list[str]:
         for d in [d1, *_subdirs(d1, prefix)]:
             m = JD_FOLDER_RE.match(d.name)
             if m and lo <= int(m.group(1)) <= hi and d.name[:5] not in have:
-                out.append(f"JD-02 · {brain.rel(d)}: folder has no line in {index}")
+                out.append(f"JD-02 · {brain.rel(d.parent)}/{shown(brain, d.name)}: folder has no line in {index}")
     return out
 
 

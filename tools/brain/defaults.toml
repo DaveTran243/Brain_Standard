@@ -97,6 +97,7 @@ task_ids = true                     # AS-03: two next actions with the same id, 
 card_lanes = ["literature", "permanent"]        # G4: keys of [paths] whose notes may carry cards
 frontmatter_lanes = ["inbox_agent", "literature", "permanent", "fleeting", "projects"]   # FM-01: keys of [paths]
 valid_until_lanes = ["literature", "permanent", "inbox_agent"]                           # VD-02: keys of [paths]
+max_value_chars = 40                 # a value taken from a note and repeated in a finding is cut to this many characters (TM-02)
 
 [johnny_decimal]
 area = "50-59"                      # JD-02 looks at folders whose category number is inside this range

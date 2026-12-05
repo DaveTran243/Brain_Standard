@@ -3,10 +3,12 @@ the update does not work on the machine."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -37,6 +39,27 @@ def copy_standard(dest: Path) -> None:
         shutil.copy(REPO / name, dest / name)
 
 
+# Files an earlier standard shipped and a later one deleted; a brain that updated from the first still holds them.
+STALE = {"integrations/oldplatform/plugin.py": "# an adapter the standard dropped\n",
+         "integrations/oldplatform/README.md": "# old\n",
+         "tests/test_oldplatform.py": "# its test\n"}
+OWN = {"tests/test_mine.py": "# my own test\n", "bin/my-script.py": "# my own script\n"}
+
+
+def put(root: Path, files: dict[str, str]) -> None:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+
+
+def tree_hash(root: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and ".git" not in p.relative_to(root).parts:
+            h.update(p.relative_to(root).as_posix().encode() + b"\0" + p.read_bytes())
+    return h.hexdigest()
+
+
 class UpdateTest(unittest.TestCase):
     def setUp(self):
         self.env = mock.patch.dict(os.environ, GIT_ENV)
@@ -44,14 +67,22 @@ class UpdateTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.std, self.brain = self.tmp / "standard", self.tmp / "brain"
         copy_standard(self.std)
+        put(self.std, STALE)                                   # the standard's first commit still has the old adapter
         git(self.std, "init", "-q", "-b", "main")
         git(self.std, "add", "-A")
         git(self.std, "commit", "-q", "-m", "standard")
+        for rel in STALE:                                      # its second commit deletes it
+            (self.std / rel).unlink()
+        shutil.rmtree(self.std / "integrations/oldplatform")
+        git(self.std, "add", "-A")
+        git(self.std, "commit", "-q", "-m", "standard drops the old adapter")
         self.new = ub.version_of((self.std / "tools/brain/defaults.toml").read_text(encoding="utf-8"))
 
         # A brain on an older version: an old version number, a module the standard has since added is missing,
         # its own notes, its own AGENTS.md, no eval questions yet.
         copy_standard(self.brain)
+        put(self.brain, STALE)
+        put(self.brain, OWN)
         d = self.brain / "tools/brain/defaults.toml"
         d.write_text(d.read_text(encoding="utf-8").replace(f'version = "{self.new}"', 'version = "4.3.0"'),
                      encoding="utf-8")
@@ -156,6 +187,96 @@ class UpdateTest(unittest.TestCase):
         self.assertNotEqual(seen["cwd"], self.brain)
         self.assertTrue(seen["has_tests"])
         self.assertNotEqual(seen["agents"], "# My own rules\n")        # the standard's template, not this brain
+
+    def test_update_lists_stale_files_only(self):
+        code, out = self.run_update()
+        self.assertEqual(code, 0, out)
+        self.assertIn("Files the standard removed, which this brain still has", out)
+        self.assertIn("  integrations/oldplatform/ (2 files)", out)
+        self.assertIn("  tests/test_oldplatform.py", out)
+        self.assertEqual(ub.standard_removed(self.brain), sorted(STALE))
+
+    def test_update_does_not_list_own_files(self):
+        code, out = self.run_update()
+        self.assertEqual(code, 0, out)
+        for rel in OWN:
+            self.assertNotIn(rel, out)
+            self.assertNotIn(rel, ub.standard_removed(self.brain))
+
+    def test_update_lists_nothing_when_nothing_is_stale(self):
+        for rel in STALE:
+            (self.brain / rel).unlink()
+        shutil.rmtree(self.brain / "integrations/oldplatform")
+        git(self.brain, "add", "-A")
+        git(self.brain, "commit", "-q", "-m", "tidy")
+        code, out = self.run_update()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Files the standard removed", out)
+
+    def test_a_file_the_standard_deleted_and_added_again_is_not_stale(self):
+        (self.std / "tests/test_oldplatform.py").write_text("# back\n", encoding="utf-8")
+        git(self.std, "add", "-A")
+        git(self.std, "commit", "-q", "-m", "standard brings one back")
+        code, out = self.run_update()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("  tests/test_oldplatform.py", out)
+        self.assertIn("  integrations/oldplatform/ (2 files)", out)
+
+    def set_brain_toml_version(self, version: str) -> None:
+        toml = self.brain / "brain.toml"
+        toml.write_text(re.sub(r'(?m)^version = ".*"$', f'version = "{version}"', toml.read_text(encoding="utf-8")),
+                        encoding="utf-8")
+        git(self.brain, "commit", "-q", "-am", "an old version in brain.toml")
+
+    def test_update_hints_brain_toml_version(self):
+        self.set_brain_toml_version("4.3.0")
+        code, out = self.run_update()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f'brain.toml still records version 4.3.0; set version = "{self.new}" under [brain] after brain '
+                      "check. This script never edits brain.toml.", out)
+
+    def test_update_is_quiet_about_brain_toml_when_it_agrees(self):
+        code, out = self.run_update()
+        self.assertNotIn("brain.toml still records", out)
+
+    def test_dry_run_and_up_to_date_runs_print_the_reminders_too(self):
+        self.set_brain_toml_version("4.3.0")
+        code, out = self.run_update("--dry-run")
+        self.assertEqual(code, 0, out)
+        self.assertIn("integrations/oldplatform/ (2 files)", out)
+        self.assertIn("brain.toml still records version 4.3.0", out)
+        self.run_update("--commit")
+        code, out = self.run_update()
+        self.assertIn("Already up to date", out)
+        self.assertIn("integrations/oldplatform/ (2 files)", out)
+        self.assertIn("brain.toml still records version 4.3.0", out)
+
+    def test_update_never_edits_brain_toml_or_deletes(self):
+        self.set_brain_toml_version("4.3.0")
+        toml = (self.brain / "brain.toml").read_bytes()
+        for args in (("--dry-run",), (), ("--commit",)):
+            self.run_update(*args)
+            self.assertEqual((self.brain / "brain.toml").read_bytes(), toml, args)
+            for rel in list(STALE) + list(OWN):
+                self.assertTrue((self.brain / rel).is_file(), f"{rel} was deleted with {args}")
+        self.assertEqual(git(self.brain, "show", "HEAD:brain.toml").encode(), toml.replace(b"\r\n", b"\n").rstrip(b"\n"))
+        self.assertEqual(git(self.brain, "ls-files", "integrations/oldplatform"),
+                         "integrations/oldplatform/README.md\nintegrations/oldplatform/plugin.py")
+
+    def test_update_summary_first_line_with_note(self):
+        """NFR-16: the summary uses the first line of brain check, so a Note line after 'Vault is clean.' only adds to
+        the count of further lines."""
+        self.run_update()
+        (self.brain / "vault/30-Knowledge/permanent/202611010900-mine.md").unlink()      # a vault that is clean
+        ub.brain_cli(self.brain, "kg", "build")
+        (self.brain / "brain.toml").write_text((self.brain / "brain.toml").read_text(encoding="utf-8")
+                                               + "\n[checks]\ng4_cards = false\n", encoding="utf-8")
+        check = ub.brain_cli(self.brain, "check")
+        self.assertTrue(check.stdout.startswith("Vault is clean.\nNote: CK-01"), check.stdout)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(ub.after(self.brain))
+        self.assertIn("  brain check: Vault is clean. (+1 lines)\n", out.getvalue())
 
     def test_not_a_brain(self):
         out = io.StringIO()

@@ -7,8 +7,8 @@
 1. Pull the new `tools/`, `integrations/` and `docs/`.
 2. `bin/brain migrate --dry-run`, then `bin/brain migrate`: `@javis:<level>` labels in Next Actions become `@agent:<level>`, unless your `brain.toml` sets `[assistant] label = "@javis"` (then nothing changes and you keep the name).
 3. `bin/brain kg build` once. From then on the hooks or the `brain_remember` tool keep it current; `brain check` warns (KG-01) when it lags.
-4. Claude Code: replace the old hook path `integrations/javis/claude_write_guard.py` with the three hooks in [integrations/claude-code/README.md](../integrations/claude-code/README.md).
-5. Javis OS: copy `integrations/javis/brain-standard/` to `plugins/` again and enable it; it now registers 10 tools, including `brain_recall` and `brain_remember`. Other platforms: [integrations/mcp/README.md](../integrations/mcp/README.md).
+4. Claude Code: replace the old hook path (`claude_write_guard.py`, which lived in the folder of the old platform adapter) with the three hooks in [integrations/claude-code/README.md](../integrations/claude-code/README.md).
+5. Javis OS: the plugin that 4.2 shipped for it is gone from the standard since 4.6.0 (use its MCP hub with the server in [integrations/mcp/README.md](../integrations/mcp/README.md); the tool names are the same). Other platforms: [integrations/mcp/README.md](../integrations/mcp/README.md).
 
 ## From 3.0 to 4.0
 
@@ -58,7 +58,7 @@ Brain 4.0 renames everything in English: commands, configuration keys, frontmatt
 
    Paste the new [shared rule block](using-with-ai.md#the-shared-rule-block) into the chat AIs you use: the footer is now `Brain:`, and the prefixes are `capture:`, `today`, `weekly`.
 
-5. **Update Javis OS**, if you use it: copy `integrations/javis/brain-standard/` to `plugins/` again, update the hook in `.claude/settings.json` to `write_guard.py`, and change the tool names in your loops and project instructions (`brain_ghi` → `brain_capture`, `brain_viec_javis` → `brain_assigned`, `brain_xong` → `brain_report`…). See [integrations/javis/README.md](../integrations/javis/README.md).
+5. **Update Javis OS**, if you use it: update the hook in `.claude/settings.json` to `write_guard.py`, and change the tool names in your loops and project instructions (`brain_ghi` → `brain_capture`, `brain_viec_javis` → `brain_assigned`, `brain_xong` → `brain_report`…). The plugin folder of 4.0 and 4.2 is not part of the standard any more; connect Javis OS through its MCP hub instead, with [integrations/mcp/README.md](../integrations/mcp/README.md).
 
 6. **Commit** the migration on its own: `git commit -am "Migrate to Brain 4.0"`.
 

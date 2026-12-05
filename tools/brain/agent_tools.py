@@ -2,11 +2,13 @@
 
 Each tool maps to one `brain` command, run in a separate process with BRAIN_ACTOR=agent, so the CLI applies the same
 rules to every platform: an agent cannot assign itself work, and a fact it brings in must pass gate G1. The MCP server
-(integrations/mcp), the Javis OS plugin (integrations/javis) and any future adapter only translate these definitions
-into their platform's format.
+(integrations/mcp) and any future adapter only translate these definitions into their platform's format.
 
-min_mode follows the assistant levels: "readonly" tools may run at level suggest (their only write is the CLI's own,
-after its checks); "safe" tools write to the brain and need level auto or above.
+Two keys say different things. min_mode follows the assistant levels: "readonly" tools may run at level suggest (the
+MCP flag --read-only, which therefore means "suggest level"); "safe" tools need level auto or above. writes says whether
+the tool changes the vault, brain.toml or a tracked file; an MCP client's readOnlyHint is "not writes" (ADR-30). Two tools
+are allowed at level suggest and still write: brain_submit and brain_report. The derived search index
+(.brain/search-index.json) is not counted as a write.
 """
 from __future__ import annotations
 
@@ -100,10 +102,12 @@ def _turn(a):
 def _report(a):
     if (err := _need(a, "result")):
         return err
-    ref = _s(a, "id") or _s(a, "number")
-    if not ref:
+    if _s(a, "id"):
+        ref = f"--id={_s(a, 'id')}" if _s(a, "id").startswith("-") else _s(a, "id")   # --id= keeps a leading "-" an id
+        return ["report", ref, _s(a, "result")] + _level(a)
+    if not _s(a, "number"):
         return "ERROR: 'id' or 'number' required."
-    return ["report", ref, _s(a, "result")] + _level(a)
+    return ["report", _s(a, "number"), _s(a, "result")] + _level(a)
 
 
 def _where(a):
@@ -113,58 +117,58 @@ def _where(a):
 
 
 TOOLS = [
-    {"name": "brain_where", "min_mode": "readonly", "argv": _where, "data": True,
+    {"name": "brain_where", "min_mode": "readonly", "writes": False, "argv": _where, "data": True,
      "description": ("Where something lives on the brain's platform root (the disk or folder that holds the whole brain "
                      "platform): read the platform map before opening or searching files. Returns paths with their "
                      "type, Johnny Decimal number, repository and the notes stored there."),
      "schema": {"type": "object", "properties": {"query": {"type": "string"},
                                                  "max": {"type": "string", "description": "default 8"}},
                 "required": ["query"]}},
-    {"name": "brain_map_update", "min_mode": "safe", "argv": lambda a: ["kg", "drive"],
+    {"name": "brain_map_update", "min_mode": "safe", "writes": True, "argv": lambda a: ["kg", "drive"],
      "description": ("After saving files on the platform root, add them to the platform map (only folders that changed "
                      "are read again). Every result an agent produces is saved under the root and then mapped."),
      "schema": {"type": "object", "properties": {}}},
-    {"name": "brain_recall", "min_mode": "readonly", "argv": _recall, "data": True,
+    {"name": "brain_recall", "min_mode": "readonly", "writes": False, "argv": _recall, "data": True,
      "description": ("Read the brain's knowledge graph before answering: the facts it already holds about a question, "
                      "each with its source and trust (owner = the owner's own notes or words; a grade such as B2 = an "
                      "agent fact that passed G1; unverified and agent = leads to check). Call it first on every request."),
      "schema": {"type": "object", "properties": {"question": {"type": "string"},
                                                  "max_facts": {"type": "string", "description": "default 15"}},
                 "required": ["question"]}},
-    {"name": "brain_search", "min_mode": "readonly", "argv": _search, "data": True,
+    {"name": "brain_search", "min_mode": "readonly", "writes": False, "argv": _search, "data": True,
      "description": ("Find the owner's notes by keyword, with or without diacritics, before answering from them. "
                      "Returns at most 8 note sections with path:line, lane, grade and UNVERIFIED or EXPIRED flags, "
                      "best first; or 'Not found', in which case say the brain has no answer. Cite path:line."),
      "schema": {"type": "object", "properties": {"query": {"type": "string"},
                                                  "max": {"type": "string", "description": "default 8"}},
                 "required": ["query"]}},
-    {"name": "brain_read", "min_mode": "readonly", "argv": _read, "data": True,
+    {"name": "brain_read", "min_mode": "readonly", "writes": False, "argv": _read, "data": True,
      "description": ("Read one note by its path relative to the vault (as brain_search gives it), with numbered lines "
                      "to cite as path:line. Paths outside the vault, other file types and links leading out are refused."),
      "schema": {"type": "object", "properties": {"path": {"type": "string"},
                                                  "from": {"type": "string", "description": "first line, default 1"},
                                                  "lines": {"type": "string", "description": "default and cap 200"}},
                 "required": ["path"]}},
-    {"name": "brain_cite_check", "min_mode": "readonly", "argv": _cite_check,
+    {"name": "brain_cite_check", "min_mode": "readonly", "writes": False, "argv": _cite_check,
      "description": ("Before giving an answer built on the owner's notes, check its citations: each path:line must "
                      "exist, and a quote written after it (path:line \"words\") must be there. Fix or drop what fails."),
      "schema": {"type": "object", "properties": {"text": {"type": "string", "description": "your answer, with citations"}},
                 "required": ["text"]}},
-    {"name": "brain_remember", "min_mode": "safe", "argv": _remember,
+    {"name": "brain_remember", "min_mode": "safe", "writes": True, "argv": _remember,
      "description": ("After answering, fold the conversation into the knowledge graph: the owner's message verbatim "
                      "and a one-line summary of what was done. Never pass your own claims as the owner's words; facts "
                      "you looked up go through brain_submit."),
      "schema": {"type": "object", "properties": {"owner_said": {"type": "string"}, "summary": {"type": "string"},
                                                  "session": {"type": "string", "description": "conversation id"}}}},
-    {"name": "brain_capture", "min_mode": "safe", "argv": _capture,
+    {"name": "brain_capture", "min_mode": "safe", "writes": True, "argv": _capture,
      "description": ("Write the owner's words to the Inbox, verbatim (a chat message, voice, typing), for example "
                      "messages starting with 'capture:'. Not for facts you looked up: those go through brain_submit."),
      "schema": {"type": "object", "properties": {"text": {"type": "string", "description": "the owner's words"},
                                                  "channel": {"type": "string", "description": "telegram, voice, slack…"}},
                 "required": ["text"]}},
-    # Read-only on purpose: the record goes to a temporary folder outside the vault, and the only write to the brain
-    # is the CLI's own, after G1, so runs at level suggest can submit what they found.
-    {"name": "brain_submit", "min_mode": "readonly", "argv": None,
+    # min_mode readonly on purpose: runs at level suggest may submit what they found. It does write (the Inbox or
+    # inbox_agent, after G1, or the rejected log), so writes is True and the MCP server does not label it read-only.
+    {"name": "brain_submit", "min_mode": "readonly", "writes": True, "argv": None,
      "description": ("Submit one claim you looked up through gate G1, with its source record: 'claim' plus source, "
                      "retrieved (YYYY-MM-DD), archived, grade (source A–F + credibility 1–6, e.g. B2) and verification; "
                      "or the whole record as 'record' (vault/_templates/source-record.md), or 'file' when the record "
@@ -174,27 +178,28 @@ TOOLS = [
                                                  "name": {"type": "string", "description": "short name, e.g. printer-price"},
                                                  "file": {"type": "string"},
                                                  **{k: {"type": "string"} for k in RECORD_FIELDS}}}},
-    {"name": "brain_check", "min_mode": "readonly", "argv": lambda a: ["check"],
+    {"name": "brain_check", "min_mode": "readonly", "writes": False, "argv": lambda a: ["check"], "data": True,
      "description": "Check the vault against the brain's rules and trust gates (brain check).",
      "schema": {"type": "object", "properties": {}}},
-    {"name": "brain_suggest", "min_mode": "readonly", "argv": lambda a: ["kg", "suggest"],
+    {"name": "brain_suggest", "min_mode": "readonly", "writes": False, "argv": lambda a: ["kg", "suggest"],
      "description": ("Gaps the knowledge graph sees: notes to link, notes worth writing, facts to verify. Suggestions "
                      "only; the owner decides (docs/design-suggestions.md)."),
      "schema": {"type": "object", "properties": {}}},
-    {"name": "brain_turn", "min_mode": "safe", "argv": _turn,
+    {"name": "brain_turn", "min_mode": "safe", "writes": True, "argv": _turn,
      "description": "Close a turn. If the vault has errors the turn does not close: run brain_check, fix, retry.",
      "schema": {"type": "object", "properties": {"type": {"type": "string", "enum": ["task", "idea", "file", "drop"]},
                                                  "summary": {"type": "string"}},
                 "required": ["type", "summary"]}},
-    {"name": "brain_weekly", "min_mode": "readonly", "argv": lambda a: ["weekly"],
+    {"name": "brain_weekly", "min_mode": "readonly", "writes": False, "argv": lambda a: ["weekly"], "data": True,
      "description": "Weekly Review metrics (not saved; the owner saves them with brain weekly --save).",
      "schema": {"type": "object", "properties": {}}},
-    {"name": "brain_assigned", "min_mode": "readonly", "argv": lambda a: ["assigned"] + _level(a),
+    {"name": "brain_assigned", "min_mode": "readonly", "writes": False, "argv": lambda a: ["assigned"] + _level(a),
      "description": ("Next actions the owner assigned to the assistant (@agent:<level>), with their position and "
                      "level. Work only on tasks in this list, never above their level."),
      "schema": {"type": "object", "properties": {"max_level": LEVEL}}},
-    # Read-only on purpose: the only write is the CLI's own bookkeeping, so runs at level suggest can report.
-    {"name": "brain_report", "min_mode": "readonly", "argv": _report,
+    # min_mode readonly on purpose: runs at level suggest may report. It does write (Next Actions and the Inbox), so
+    # writes is True and the MCP server does not label it read-only.
+    {"name": "brain_report", "min_mode": "readonly", "writes": True, "argv": _report,
      "description": ("Report an assigned task done: it is checked off and the result goes to the Inbox for the owner "
                      "to clarify. Give 'id' (the id brain_assigned shows, which stays right when the list changes) or "
                      "'number' (the position from brain_assigned, called with the same max_level). Facts in the "
@@ -234,16 +239,36 @@ def locate(start=None) -> tuple[Path, Path] | None:
     return (root, home) if root else None
 
 
-def run(root: Path, argv: list[str], home: Path | None = None) -> str:
-    """Run one brain command as an agent."""
+def _exec(root: Path, argv: list[str], home: Path | None = None) -> tuple[int | None, str]:
+    """Run one brain command as an agent: (exit code, output), or (None, 'ERROR: …') when it could not be run."""
     env = {**os.environ, "BRAIN_ACTOR": "agent", "PYTHONPATH": str(Path(root) / PACKAGE_DIR)}
     try:
         r = subprocess.run([sys.executable, "-m", "brain", "--root", str(home or root), *argv], cwd=str(root), env=env,
                            capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired) as e:
-        return f"ERROR: could not run brain: {type(e).__name__}: {e}"
-    out = "\n".join(s for s in (r.stdout.strip(), r.stderr.strip()) if s)
-    return f"[exit code {r.returncode}]\n{out}" if r.returncode else out
+        return None, f"ERROR: could not run brain: {type(e).__name__}: {e}"
+    return r.returncode, "\n".join(s for s in (r.stdout.strip(), r.stderr.strip()) if s)
+
+
+def run(root: Path, argv: list[str], home: Path | None = None) -> str:
+    """Run one brain command as an agent."""
+    code, out = _exec(root, argv, home)
+    return f"[exit code {code}]\n{out}" if code else out
+
+
+def inside_brain(home: Path | str, given: str) -> Path | None:
+    """The file `given` names when it is a file inside the brain folder, else None (ADR-30, TM-14).
+
+    A relative path is joined to the brain folder; then both are resolved, so '..' and links are followed to where they
+    really lead before the check."""
+    base = Path(home).resolve()
+    p = Path(given)
+    target = (p if p.is_absolute() else base / p).resolve()
+    return target if target.is_file() and (target == base or base in target.parents) else None
+
+
+FILE_OUTSIDE = ("ERROR: 'file' must be a file inside the brain; paths outside it, '..' and links leading out are "
+                "refused.")
 
 
 def call(root: Path, name: str, args: dict | None = None, home: Path | None = None) -> str:
@@ -254,8 +279,8 @@ def call(root: Path, name: str, args: dict | None = None, home: Path | None = No
     if name == "brain_submit":
         text = record_text(args)
         if text is None and _s(args, "file"):
-            f = Path(_s(args, "file"))
-            return run(root, ["submit", str(f if f.is_absolute() else Path(home or root) / f)], home)
+            f = inside_brain(home or root, _s(args, "file"))
+            return run(root, ["submit", str(f)], home) if f else FILE_OUTSIDE
         if text is None:
             return "ERROR: give 'claim' with the record fields, the whole 'record', or a 'file'."
         slug = re.sub(r"[^\w-]+", "-", _s(args, "name") or _s(args, "claim") or "record").strip("-")[:60] or "record"
@@ -266,8 +291,15 @@ def call(root: Path, name: str, args: dict | None = None, home: Path | None = No
     argv = tool["argv"](args)
     if isinstance(argv, str):
         return argv
-    out = run(root, argv, home)
-    return frame(out) if tool.get("data") and not out.startswith(("ERROR", "[exit code")) else out
+    code, out = _exec(root, argv, home)
+    if code is None:                       # brain could not run: the line is ours, it holds no text from a note
+        return out
+    if not tool.get("data"):
+        return f"[exit code {code}]\n{out}" if code else out
+    # A data tool returns text that can come from a note, so it is framed even when the command failed (TM-02):
+    # `brain check` exits 1 exactly when the vault has errors, and those lines repeat values taken from notes.
+    # The exit-code line stays outside the frame: the caller reads it as ours.
+    return f"[exit code {code}]\n{frame(out)}" if code else frame(out)
 
 
 def allowed(tool: dict, mode: str) -> bool:

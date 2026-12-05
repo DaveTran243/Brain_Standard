@@ -1,4 +1,4 @@
-# System architecture · Brain 4.2
+# System architecture · Brain_Standard
 
 The architecture design document (DAB) for Brain_Standard. It follows the [arc42](https://arc42.org) template and the viewpoints of ISO/IEC/IEEE 42010; diagrams follow the C4 model; decisions are recorded as Michael Nygard-style ADRs. The business rules are explained in the other `docs/` pages; this page describes how the system is built, how it runs and why it was built this way, in enough detail to rewrite the CLI from scratch without reading the code. Terms are defined in [glossary.md](glossary.md).
 
@@ -16,7 +16,7 @@ The architecture design document (DAB) for Brain_Standard. It follows the [arc42
 9. [Architecture decisions](#9-architecture-decisions)
 10. [Quality requirements](#10-quality-requirements)
 11. [Risks and technical debt](#11-risks-and-technical-debt)
-12. [Future work · retrieval layer (proposed 4.1)](#12-future-work--retrieval-layer-proposed-41)
+12. [The retrieval layer](#12-the-retrieval-layer)
 13. [Glossary](#13-glossary)
 14. [References](#14-references)
 15. [Maintaining this document](#15-maintaining-this-document)
@@ -26,17 +26,17 @@ The architecture design document (DAB) for Brain_Standard. It follows the [arc42
 | Item | Value |
 | --- | --- |
 | System | Brain_Standard · a second brain made of Markdown + git + the `brain` CLI |
-| System version described | 4.5.0 (search, milestones M1 and M2 of the retrieval layer, section 12; `bin/update_brain.py`; release hardening; on 4.4.0, the dashboard, docs/dashboard.md, ADR-20; on 4.3.0, the platform root, docs/platform-map.md; on 4.2.0; 4.0.1 which added a Docker image and CI, plus the knowledge graph and the platform-neutral assistant, sections 5.5, 6.14, ADR-15–19) and the retrieval layer (proposed, section 12) |
-| Document version | 4.2. Version 3.0 (in Vietnamese) is in git history; version 1.1 is kept at [`archive/2.2.1/docs/kien-truc-he-thong.md`](../archive/2.2.1/docs/kien-truc-he-thong.md) |
-| Status | Awaiting Design Authority Board review; code, tests and plugin are done; Javis OS has not yet run on a real brain |
+| System version described | 4.5.0, with the 4.6.0 work in progress: M1 added the rules G4, JD, FM, VD-02, EX-04, VR, AS-03 and task ids; M2 removed the plugin that was written for one platform, fixed the agent tools and made this document match the code (ADR-26, ADR-29, ADR-30). Earlier: search, `bin/update_brain.py` and release hardening (4.5.0, section 12, ADR-08); the dashboard (4.4.0, ADR-20); the platform root (4.3.0); the knowledge graph and the platform-neutral assistant (4.2.0, sections 5.5, 6.14, ADR-15–19); the Docker image and CI (4.0.1) |
+| Document version | 4.6, in progress (it follows the system's version). Version 3.0 (in Vietnamese) is in git history; version 1.1 is kept at [`archive/2.2.1/docs/kien-truc-he-thong.md`](../archive/2.2.1/docs/kien-truc-he-thong.md) |
+| Status | Draft for 4.6.0. The owner's approval is recorded at the 4.6.0 release (M5). Code and tests match this document as of M2. The knowledge graph and the integrations have run end to end in one private brain with Claude Code (October 2026); no other platform has been tried |
 | Owner | The owner of the Brain_Standard repository |
-| Last updated | 07/11/2026 |
+| Last updated | 05/12/2026 |
 | Sources of truth | `tools/brain/` (package and `defaults.toml`), `brain.toml`, `tests/`, `integrations/`, `vault/`, the `docs/` pages |
-| Related systems | Any agent platform through `integrations/` ([integrations.md](integrations.md)): Claude Code, MCP clients, [Javis OS](https://github.com/blogminhquy/javis-os); [ai-knowledge-graph](https://github.com/robert-mcdermott/ai-knowledge-graph), which the knowledge graph adapts |
+| Related systems | Any agent platform through `integrations/` ([integrations.md](integrations.md)): Claude Code and every MCP client; [ai-knowledge-graph](https://github.com/robert-mcdermott/ai-knowledge-graph), which the knowledge graph adapts |
 
 ### 0.1 Scope
 
-The document covers the vault's data standard, the `brain` CLI, the check rules, how AI and agents interact with the brain, the assistant loop introduced in 3.0 (Javis captures, the owner clarifies, Javis follows up), the Javis OS plugin and hooks, deployment, migration from 3.0, and the design of the proposed retrieval layer. It does not replace the user guide ([getting-started.md](getting-started.md)) and does not re-explain GTD, Zettelkasten and the other methods beyond what the architecture needs.
+The document covers the vault's data standard, the `brain` CLI, the check rules, how AI and agents interact with the brain, the assistant loop introduced in 3.0 (the assistant captures, the owner clarifies, the assistant follows up), the integrations and the write guard, deployment, migration from 3.0, and the retrieval layer. It does not replace the user guide ([getting-started.md](getting-started.md)) and does not re-explain GTD, Zettelkasten and the other methods beyond what the architecture needs.
 
 ### 0.2 Reading paths
 
@@ -46,14 +46,14 @@ The document covers the vault's data standard, the `brain` CLI, the check rules,
 | Changing the CLI | 5, 6, 8, 10, 11 |
 | An agent working in the repository | 6.7, 8.1–8.4, 8.10 |
 | Building the retrieval layer | 8, 12 |
-| Running Javis | 1.7, 5.4, 6.9–6.12, 7.4, 8.4 (AS), 9 (ADR-10–12), 11 |
+| Running the assistant loop | 1.7, 5.4, 6.9–6.12, 7.4, 8.4 (AS), 9 (ADR-10–12, ADR-18, ADR-30), 11 |
 | Upgrading a 3.0 brain | 6.13, 7.2, 8.13, ADR-13, ADR-14 |
 
 ### 0.3 Conventions
 
 - **Must / must not**: a rule the CLI or `AGENTS.md` enforces.
 - **Should**: a recommendation that is not checked automatically.
-- **(proposed)**: not in the code yet.
+- **(proposed)**: not in the code yet. Section 12 keeps the 4.1 design of the retrieval layer; section 12.0 says what was built, and where the two differ the code wins.
 - Paths inside the vault are relative to `vault/`; other paths are relative to the repository root.
 - Function names, configuration keys and frontmatter keys are written in `code`, exactly as in the source.
 
@@ -68,6 +68,7 @@ The document covers the vault's data standard, the `brain` CLI, the check rules,
 | 4.0.1 | 29/10/2026 | Packaging: the Docker image as a deployment node (7.1, 7.2), CI and the release workflow in the test strategy (8.12), R7 resolved. No change to the flow, the rules or the data |
 | 4.4 | 15/11/2026 | ADR-20: the dashboard, a read-only page with the brain's four golden signals ([dashboard.md](dashboard.md)) |
 | 4.2 | 07/11/2026 | DAB 4.2: the knowledge graph (5.5, 6.14, ADR-15–17, [knowledge-graph.md](knowledge-graph.md)); the platform-neutral assistant with one tool definition and adapters per platform (5.5, ADR-18, amending ADR-10; [integrations.md](integrations.md)); design suggestions vetted before adoption (ADR-19, [design-suggestions.md](design-suggestions.md)). **Reading note:** sections written for 3.0 and 4.0 say "Javis" for the assistant; since 4.2 read "the assistant, on any platform". The label is `@agent` by default, the result channel `assistant`, and the Claude Code write guard moved to `integrations/claude-code/write_guard.py` |
+| 4.6 | 05/12/2026 | DAB 4.6, in progress (M2): the document matches the code. Rule catalogue, configuration, line grammar, tests and the retrieval layer (12.0) brought up to date; the single-platform plugin removed from every view (5.1, 5.4, 6.12, 7.4, 8.11); task ids in 6.9–6.11; the agent tools' `writes` flag, `readOnlyHint` and framed output (6.12, ADR-30); `update_brain.py` reminders (7.2, ADR-26); the repository checks as tests (8.12, ADR-29); risks R10, R12, R13, R14 fixed, R16 removed (11) |
 
 ## 1. Introduction and goals
 
@@ -75,7 +76,7 @@ The document covers the vault's data standard, the `brain` CLI, the check rules,
 
 Someone who juggles many tasks, reads a lot, writes code and uses several AIs runs into five problems: tasks and ideas get scattered; reading a lot without remembering; half-finished projects with no clear next step; files all over the place; and AIs that forget between sessions, sometimes make things up, and behave differently on every platform. The brain answers with a single flow: everything goes into **one Inbox**, is clarified with **two questions**, then goes into exactly **one of three lanes**. The lanes exchange items through **7 links, I1–I7**. Facts an AI brings in must pass **gates G1–G4**. See [flow.md](flow.md).
 
-Version 3.0 added **Javis**, an operations assistant, at both ends of the flow: Javis **captures** from Telegram, voice and the web into the Inbox, and **follows up** on next actions the owner has clarified and assigned with a `@javis:<level>` label. The middle, the two questions and the choice of lane, stays with the owner. Javis's results come back to the Inbox. See [flow.md](flow.md#the-assistant-loop) and [integrations/javis/README.md](../integrations/javis/README.md).
+Version 3.0 added an operations assistant at both ends of the flow: it **captures** from Telegram, voice and the web into the Inbox, and **follows up** on next actions the owner has clarified and assigned with an `@agent:<level>` label. The middle, the two questions and the choice of lane, stays with the owner. The assistant's results come back to the Inbox. Since 4.2 the assistant is any agent platform, reached through the MCP server or, for Claude Code, its hooks; 4.6.0 removed the one adapter written for a single platform. See [flow.md](flow.md#the-assistant-loop) and [integrations.md](integrations.md).
 
 Version 4.0 changes no behaviour of the flow. It makes the system readable for anyone (English names that say what they mean), reusable (one package of small modules shared by the CLI, the plugin and the hook) and configurable (every parameter in a configuration file, none hardcoded).
 
@@ -91,16 +92,16 @@ Version 4.0 changes no behaviour of the flow. It makes the system readable for a
 | F6 | Close a turn of work; refuse while the vault has errors | Must | Done | `brain turn` | `test_turn_*` |
 | F7 | Metrics for the Weekly Review; measure, never block | Must | Done | `brain weekly` | `test_weekly` |
 | F8 | One rule set for every AI | Must | Done | `vault/AGENTS.md`, [using-with-ai.md](using-with-ai.md) | Manual |
-| F9 | Check gate G4 (flashcards) | Should | Not yet | | |
-| F10 | Check that the Johnny Decimal index matches the folders | Should | Not yet | | |
-| F11 | Find notes by keyword and by meaning | Should | Proposed | `brain index`, `brain search` | Section 12.13 |
-| F12 | Let MCP clients read the brain and write through the gates | Should | Proposed | `brain mcp` | Section 12.13 |
-| F13 | The owner assigns a next action to Javis with a level and the date | Must | Done | `brain assign` | `test_assign_adds_label_and_date`, `test_assign_needs_exactly_one_match` |
+| F9 | Check gate G4 (flashcards) | Should | Done (4.6.0) | `brain check` (G4-01, G4-02) | `tests/test_rules.py` |
+| F10 | Check that the Johnny Decimal index matches the folders | Should | Done (4.6.0) | `brain check` (JD-01, JD-02) | `tests/test_rules.py` |
+| F11 | Find notes by keyword, read them, check citations | Should | Done (4.5.0); by meaning not built | `brain index`, `brain search`, `brain read`, `brain cite-check`, `brain eval` | `tests/test_search.py`, `tests/test_reading.py`, `tests/test_textnorm.py` |
+| F12 | Let MCP clients read the brain and write through the gates | Should | Done | `integrations/mcp/brain_mcp.py` (a script, not a `brain mcp` command) | `tests/test_kg.py` `MCPTest`, `tests/test_agent_tools.py`, `tests/test_reading.py` |
+| F13 | The owner assigns a next action to the assistant with a level, the date and an id | Must | Done | `brain assign` | `test_assign_adds_label_and_date`, `test_assign_needs_exactly_one_match`, `tests/test_task_ids.py` |
 | F14 | List assigned tasks, filtered by the level of the run | Must | Done | `brain assigned --level` | `test_assigned_filters_by_level` |
 | F15 | Report an assigned task done; the result goes back to the Inbox | Must | Done | `brain report` | `test_report_checks_off_and_writes_inbox` |
 | F16 | Catch labels without a level and stale assignments | Must | Done | `brain check` (AS-01, AS-02) | `test_check_assignment_rules` |
 | F17 | Measure assignments in the Weekly Review | Should | Done | `brain weekly` | `test_weekly_counts_assignments` |
-| F18 | Every Javis OS engine can use the `brain` commands, and the AI can neither assign itself work nor take write shortcuts | Must | Done | `integrations/javis/` | `tests/test_javis_plugin.py` |
+| F18 | Any agent platform can use the `brain` commands through the shared tools, and the AI can neither assign itself work nor take write shortcuts | Must | Done | `tools/brain/agent_tools.py`, `tools/brain/guard.py`, `integrations/mcp/`, `integrations/claude-code/` | `tests/test_agent_tools.py`, `tests/test_guard.py`, `tests/test_kg.py` |
 | F19 | Every parameter lives in configuration; a brain overrides only what it changes | Must | Done | `tools/brain/defaults.toml`, `config.merge` | `test_config_override_beats_default`, `test_turn_type_from_config`, `test_assistant_name_and_label_from_config`, `test_guard_paths_from_config` |
 | F20 | Convert a 3.0 brain to the 4.0 names once, with a dry run, without touching personal note content | Must | Done | `brain migrate` | `tests/test_migrate.py` |
 
@@ -115,7 +116,7 @@ Version 4.0 changes no behaviour of the flow. It makes the system readable for a
 | N5 | Deterministic results when the clock is fixed | `BRAIN_NOW` |
 | N6 | Messages in English that name the file, the rule code and the problem | Message format, section 8.4 |
 | N7 | `brain check` runs in under 2 seconds on a 5,000-note vault on a personal machine | Not measured yet, risk R2 |
-| N8 | The Javis plugin uses only the standard library and reuses the `brain` package; no copied rules | The plugin imports nothing outside the standard library; every tool runs the CLI; the hook calls `brain.guard` |
+| N8 | An integration uses only the standard library and reuses the `brain` package; no copied rules | An import scan of `tools/brain/` in `tests/test_repo_hygiene.py`; every tool runs the CLI; the hook calls `brain.guard` |
 | N9 | No hardcoded parameters: paths, thresholds, names, labels, levels and messages' fixed parts come from configuration | `tools/brain/defaults.toml`; review |
 
 ### 1.4 Quality goals
@@ -139,7 +140,7 @@ In priority order. When two conflict, the higher one wins.
 | Chat AIs (levels 1–2) | A short rule block, the `Brain:` line | Q4 |
 | Contributors to the standard | Small code, tests, a clear changelog | Q3, Q5 |
 | Collaborators on a board | Backlog, people and deadlines on the board | Boundary between brain and board (ADR-07) |
-| Javis (Javis OS or a similar agent) | Knows which tasks it may do, up to what level, and where to send results | The `@javis` label, levels, tools without write shortcuts (ADR-10–12) |
+| The assistant (any agent platform) | Knows which tasks it may do, up to what level, and where to send results | The `@agent` label, levels, ids, tools without write shortcuts (ADR-10–12, ADR-18, ADR-30) |
 | Readers who don't speak Vietnamese | Names and docs they can read | ADR-14 |
 
 ### 1.6 Main use cases
@@ -154,10 +155,10 @@ In priority order. When two conflict, the higher one wins.
 | UC6 | Close a turn | Person or agent | Check → fix errors → log the turn → commit | `brain turn` |
 | UC7 | Weekly Review | The owner | Get the metrics → go through the weekly template → decide | `brain weekly --save` |
 | UC8 | Switch AI | The owner | Copy `AGENTS.md` under the new tool's name, or paste the rule block | None |
-| UC9 | Ask an AI about old notes | The owner through an MCP client | The AI calls `search` → reads notes → answers with paths and grades | **(proposed)** `brain mcp` |
-| UC10 | Capture through Javis | The owner on Telegram, Javis | The owner's words → `brain capture --channel telegram`; facts Javis looks up → `brain submit` | `brain capture`, `brain submit` |
-| UC11 | Assign a task to Javis | The owner | After clarifying → pick a next action → add the label and level | `brain assign` |
-| UC12 | Javis follows up | Javis (one loop per level) | Take tasks at or below the run's level → do them → report → the result goes to the Inbox → the owner clarifies it | `brain assigned`, `brain report` |
+| UC9 | Ask an AI about old notes | The owner through an MCP client | The AI calls `brain_search` → reads notes → answers with paths and grades | `brain_search`, `brain_read`, `brain_cite_check` (MCP) |
+| UC10 | Capture through the assistant | The owner on Telegram, the assistant | The owner's words → `brain capture --channel telegram`; facts the assistant looks up → `brain submit` | `brain capture`, `brain submit` |
+| UC11 | Assign a task to the assistant | The owner | After clarifying → pick a next action → add the label, level and id | `brain assign` |
+| UC12 | The assistant follows up | The assistant (one run per level) | Take tasks at or below the run's level → do them → report by id or number → the result goes to the Inbox → the owner clarifies it | `brain assigned`, `brain report` |
 | UC13 | Upgrade a 3.0 brain | The owner | Pull `tools/` and `bin/` → dry run → migrate → check → commit | `brain migrate` |
 
 ### 1.7 Success metrics for the assistant loop (proposed)
@@ -166,7 +167,7 @@ Measured after 4 weeks of real use, with `brain weekly`.
 
 | Metric | Target |
 | --- | --- |
-| Inbox items arriving through Javis (Telegram, voice…) | ≥ 30% of new items |
+| Inbox items arriving through the assistant (Telegram, voice…) | ≥ 30% of new items |
 | Assigned tasks done this week / assigned this week | ≥ 70% |
 | Assigned tasks stale for more than 7 days | ≤ 2 |
 | Oldest Inbox item | ≤ 7 days, as in 2.2 |
@@ -192,8 +193,8 @@ Measured after 4 weeks of real use, with `brain weekly`.
 | Designed for one person; teamwork only on each project's board | Keeps the flow simple |
 | AI never writes permanent notes, never deletes data, never raises a grade | Principles 2 and 3 in the README |
 | No limit on projects or next actions since 2.2.0 | Measure instead of forbid (ADR-06) |
-| Only the owner assigns tasks to Javis; Javis works only on labelled tasks and never above the label's level | ADR-10, ADR-11 |
-| Javis's background work does not run on a Claude Pro/Max subscription | Those plans are for personal use; 24/7 work runs on an API key or another model |
+| Only the owner assigns tasks to the assistant; it works only on labelled tasks and never above the label's level | ADR-10, ADR-11 |
+| The assistant's background work does not run on a Claude Pro/Max subscription | Those plans are for personal use; 24/7 work runs on an API key or another model |
 
 ### 2.3 Conventions
 
@@ -216,9 +217,9 @@ flowchart LR
   U["The owner"] -- "own words: capture, clarify, write notes" --> B["Brain<br/>vault + brain CLI"]
   AI["Chat AI<br/>Claude, ChatGPT, Gemini, local"] -- "Brain: … line<br/>the owner copies it in" --> U
   AG["Agent in the repository<br/>Claude Code, Codex, Cursor…"] -- "brain capture / submit / check / turn" --> B
-  JV["Javis OS<br/>operations assistant"] -- "capture: brain_capture, brain_submit<br/>follow up: brain_assigned, brain_report" --> B
+  AS["The assistant<br/>any agent platform"] -- "capture: brain_capture, brain_submit<br/>follow up: brain_assigned, brain_report" --> B
   U -- "brain assign" --> B
-  TG["Telegram, voice, web"] --> JV
+  TG["Telegram, voice, web"] --> AS
   WEB["Outside sources<br/>web, papers, APIs"] -- "facts + source record" --> AG
   B -- "multi-step projects" --> BD["Project board<br/>GitHub Projects…"]
   B -- "git push" --> R["Private git remote"]
@@ -230,7 +231,7 @@ flowchart LR
 | The owner | Notes, decisions, permanent notes | Next Actions, metrics, notes to reread | No |
 | Chat AI | Nothing directly; the owner copies the `Brain:` line | Notes pasted into the chat | G1 for facts the AI looked up |
 | Agent in the repository | Inbox items, items through G1, file edits following `AGENTS.md` | The whole vault | G1 for outside facts |
-| Javis | The owner's words from a channel; items through G1; done marks and result lines for assigned tasks | Assigned tasks, metrics, notes to read | G1 for facts it looks up; no permanent notes, no self-assignment |
+| The assistant | The owner's words from a channel; items through G1; done marks and result lines for assigned tasks | Assigned tasks, metrics, notes to read | G1 for facts it looks up; no permanent notes, no self-assignment |
 | Outside sources | Only through an agent | No | G1 required |
 | Board | No, the brain only keeps a link | Board link, milestone, issue numbers | No |
 | FSRS tool | No | Card content | G4 |
@@ -245,10 +246,10 @@ flowchart LR
 | Data files | Markdown + frontmatter | Sections 8.1–8.2 |
 | Configuration | TOML: `tools/brain/defaults.toml` merged with `brain.toml` | Section 8.5 |
 | Environment variables | `BRAIN_ROOT`, `BRAIN_NOW` | Sections 8.6–8.7 |
-| Javis OS plugin | `register_tool`, `register_hook("pre_tool_call")`; tools run the CLI in a subprocess | Section 5.4 |
+| MCP server | JSON-RPC over stdio (`integrations/mcp/brain_mcp.py`); the tools run the CLI in a subprocess | Sections 5.5, 6.12 |
 | Claude Code hook | PreToolUse, JSON on stdin, exit code 2 to block | Section 5.4 |
 | Git | Plain git commands | Outside the CLI; people and agents commit and push |
-| MCP | JSON-RPC over stdio | **(proposed)** section 12.9 |
+| Search and read | `brain search`, `brain read`, `brain cite-check` and the matching MCP tools | Section 12.0 |
 
 ### 3.3 Out of scope
 
@@ -256,7 +257,7 @@ flowchart LR
 - Reminders, push notifications, a dedicated mobile app.
 - Replacing the project board.
 - An FSRS review scheduler.
-- Automatic Inbox clarifying: AI and Javis only suggest, the owner decides (see the open decisions in 11.1).
+- Automatic Inbox clarifying: the AI and the assistant only suggest, the owner decides (see the open decisions in 11.1).
 - Syncing issue status from the board back to Next Actions.
 - Encrypting the vault at rest: rely on disk encryption and private repository access.
 - A translation layer for messages: 4.0 is English only.
@@ -270,7 +271,7 @@ flowchart LR
 | Q3 Simplicity | Small standard-library modules, short commands, no daemon | 13 |
 | Q4 AI neutrality | Rules written as plain text; CLI commands are the common API for every agent | 05 |
 | Q5 Verifiability | Rules in pure functions (`gates.reach`, `checks.check`, `metrics.measure`); the clock through `config.now()`; tests on a temporary vault | 13 |
-| Q2 with Javis | AI at both ends, a person in the middle; the label and level on the task line; no assign tool in the plugin; a hook blocks write shortcuts | 10, 11, 12 |
+| Q2 with the assistant | AI at both ends, a person in the middle; the label, level and id on the task line; no assign tool; a hook blocks write shortcuts | 10, 11, 12 |
 | Reuse and configurability | One package used by the CLI, the plugin and the hook; every parameter in `defaults.toml`, overridable per brain | 13 |
 | Readability | English names chosen for meaning, a glossary, a one-time migration | 14 |
 
@@ -280,9 +281,9 @@ Basic split of responsibilities:
 
 | Work | Who |
 | --- | --- |
-| Decide which lane an item goes to | The owner (AI and Javis suggest) |
-| Assign tasks to Javis and pick the level | The owner, with `brain assign` |
-| Follow up on assigned tasks and report results | Javis, through the plugin's tools |
+| Decide which lane an item goes to | The owner (the AI and the assistant suggest) |
+| Assign tasks to the assistant and pick the level | The owner, with `brain assign` |
+| Follow up on assigned tasks and report results | The assistant, through the agent tools |
 | Move files between lanes | The owner or an agent, editing files directly |
 | Write the Inbox, accept agent items, write logs | The CLI |
 | Check the rules | The CLI |
@@ -302,11 +303,11 @@ flowchart TB
     AGM["vault/AGENTS.md<br/>rules for agents"]
     T["tests/<br/>unittest + fixtures"]
     D["docs/<br/>the standard"]
-    PL["integrations/javis/<br/>plugin + hook"]
+    GD["integrations/claude-code/<br/>write guard hook"]
   end
-  JOS["Javis OS"] -- "loads the plugin" --> PL
-  PL -- "subprocess: python -m brain" --> PKG
-  PL -- "import brain.guard" --> PKG
+  CC["Claude Code"] -- "PreToolUse hook" --> GD
+  MCPS["integrations/mcp/<br/>brain_mcp.py"] -- "subprocess: python -m brain" --> PKG
+  GD -- "import brain.guard" --> PKG
   W --> PKG
   PKG -- "reads" --> CFG
   PKG -- "reads, appends, creates" --> V
@@ -324,10 +325,10 @@ flowchart TB
 | `bin/brain.cmd` | Windows wrapper: the same with `python -m brain` | |
 | `vault/AGENTS.md` | Rules for agents; copied to the root as `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` | |
 | `tests/test_brain.py` | 28 behaviour tests on a temporary vault | |
-| `tests/test_javis_plugin.py` | 24 test runs for the plugin and the Claude Code hook | |
+| `tests/test_agent_tools.py`, `tests/test_guard.py` | The shared tools (which write, framed output, the `file` of `brain_submit`), the write guard and the Claude Code hook | |
 | `tests/test_migrate.py` | 6 tests on a copy of a real 3.0 brain (`tests/fixtures/brain-3.0/`) | |
-| `integrations/javis/brain-standard/` | Javis OS plugin: 7 tools that run the CLI, a `pre_tool_call` hook | Copy rules; offer an assign tool |
-| `integrations/claude-code/write_guard.py` | PreToolUse hook for Claude Code, using the same guard as the plugin | |
+| `integrations/mcp/brain_mcp.py` | The MCP server: the agent tools over stdio; `--read-only` is the suggest level, not read-only | Offer an assign tool |
+| `integrations/claude-code/write_guard.py` | PreToolUse hook for Claude Code, calling the shared guard | |
 | `docs/` | The standard and guides | |
 
 ### 5.2 Level 2 · Vault layout
@@ -372,7 +373,7 @@ flowchart LR
   cli --> migrate --> notes
   guard --> assistant
   guard --> notes
-  plugin["Javis plugin"] --> guard
+  mcp["brain_mcp.py"] --> tools["agent_tools"]
   hook["write_guard.py"] --> guard
   config --> defaults[("defaults.toml")]
 ```
@@ -386,25 +387,24 @@ flowchart LR
 | `checks` | `check` | Returns `(errors, warnings)`, each prefixed with a rule code | Reads disk |
 | `metrics` | `measure`, `render` | Weekly metrics as a dict, and the English table | Reads disk |
 | `assistant` | `Assignment`, `label_re`, `assignments`, `open_up_to`, `is_stale`, `plain_text`, `assign`, `report` | The assistant loop on Next Actions | Reads and writes Next Actions and the Inbox |
-| `guard` | `adds_label`, `block_reason` | The write guard for the plugin and the Claude Code hook, driven by `[assistant.guard]` | Reads disk |
+| `guard` | `adds_label`, `block_reason` | The write guard for the Claude Code hook and any adapter, driven by `[assistant.guard]` | Reads disk |
 | `migrate` | `CONFIG_TABLES`, `FIELDS`, `VALUES`, `RENAMES`, `LINE_RULES`, `convert_config`, `migrate_files`, `migrate_notes`, `run` | One-time conversion of a 3.0 brain | No |
 | `cli` | `build_parser`, `main`, `cmd_*`, `check_level` | Parse arguments, call one module, print, return the exit code | |
 
 `Brain` is a dataclass holding `root`, `cfg` and `now`, with the properties `vault`, `gates` (the `[gates]` table), `assistant` (the `[assistant]` table), `stamp` (`YYYY-MM-DD HH:MM`), `today`, the method `path(key)` returning `vault / paths[key]`, and `rel(p)` for messages.
 
-### 5.4 Level 3 · The Javis plugin and the hook (3.0–4.0; since 4.2 see 5.5)
+### 5.4 Level 3 · The write guard and the Claude Code hook
+
+Until 4.5.0 a second adapter existed, a plugin for one agent platform. It registered the agent tools and called the guard for that platform's own file tools. 4.6.0 removed it (ADR-18, ADR-29): every platform that can load MCP servers uses `integrations/mcp/`, and the guard is run by hooks only where a platform offers them. Today that is Claude Code.
 
 | Part | Role | Note |
 | --- | --- | --- |
-| `plugin.yaml` | Declares the slug `brain-standard`, 7 tools, the `pre_tool_call` hook, `enabled: false` | The owner reads it and enables it on the Plugins page |
-| `find_root(vault_root)` | Finds the root holding `brain.toml`, from `BRAIN_ROOT` or by walking up from the Javis vault | Not found: tools report an error and the hook blocks nothing |
-| `brain_package(root)` | Imports the `brain` package of that repository; drops a cached copy from another repository first | Javis is one long-running process that may serve several brains |
-| `run(ctx, …)` | Runs `python -m brain --root <root> …`, stopped after `[assistant.plugin] timeout_seconds` | A non-zero exit code is put at the top of the result |
-| Tools | `brain_capture`, `brain_submit`, `brain_check`, `brain_turn`, `brain_weekly`, `brain_assigned`, `brain_report` | `min_mode` in section 6.12 |
-| `brain.guard.block_reason(brain, tool, args, cwd)` | The shared write guard | Used by the Javis hook and the Claude Code hook |
-| `write_guard.py` | Reads the PreToolUse JSON, calls `block_reason`, exits 2 with the reason | Declared in `.claude/settings.json` |
+| `brain.guard.block_reason(brain, tool, args, cwd, write_tools=None)` | The shared write guard | `[assistant.guard] write_tools` holds Claude Code's tool names; an adapter for another platform passes its own in `write_tools` |
+| `brain.guard.adds_label(old, new, brain)` | True when new text has more labels at some level than old text | A new or raised assignment |
+| `integrations/claude-code/write_guard.py` | Reads the PreToolUse JSON, calls `block_reason`, exits 2 with the reason | Declared in `.claude/settings.json`; fails open on a malformed event or a folder without a brain (R15) |
+| `hook_args(tool_input)` | Turns Claude Code's `Write`, `Edit`, `MultiEdit` input into the arguments the guard reads | One `old_string` and `new_string` for a multi-edit |
 
-`block_reason` refuses a file write by a tool in `[assistant.guard] write_tools` (by default `javis_write_file`, `javis_edit_file`, and Claude Code's `Write`, `Edit`, `MultiEdit`, `NotebookEdit`) when the target is inside the vault and:
+`block_reason` refuses a file write by a tool in `[assistant.guard] write_tools` (by default Claude Code's `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, plus any names an adapter passes) when the target is inside the vault and:
 
 | Target | Condition |
 | --- | --- |
@@ -414,18 +414,19 @@ flowchart LR
 | A file or folder starting with `_` | Always (templates and logs) |
 | `label_file` (Next Actions) | The new content has more labels at some level than the old one: a new or raised assignment |
 
+`brain.toml` and files outside `vault/` are not guarded (TM-01); a rule switched off in `[checks]` is named by `brain check` instead (CK-01, ADR-24).
+
 ### 5.5 Level 3 · The knowledge graph and the integration layer (4.2)
 
 | Module or file | Role |
 | --- | --- |
 | `tools/brain/kgcore.py` | The graph, portable: rule and LLM extraction, standardisation, taxonomy inference, retrieval, suggestions. Knows nothing of the vault; the same file in every brain |
 | `tools/brain/kg.py` | The vault side: documents from clarified notes, projects, areas, maps and next actions; `_kg/triples.jsonl` and `_kg/state.json`; build, ask, remember, stats, suggest, export |
-| `tools/brain/agent_tools.py` | One definition of the tools every platform gets (`brain_recall`, `brain_remember`, `brain_capture`, `brain_submit`, `brain_check`, `brain_suggest`, `brain_turn`, `brain_weekly`, `brain_assigned`, `brain_report`); each runs `python -m brain` with `BRAIN_ACTOR=agent` |
+| `tools/brain/agent_tools.py` | One definition of the tools every platform gets (15 tools: `brain_where`, `brain_map_update`, `brain_recall`, `brain_search`, `brain_read`, `brain_cite_check`, `brain_remember`, `brain_capture`, `brain_submit`, `brain_check`, `brain_suggest`, `brain_turn`, `brain_weekly`, `brain_assigned`, `brain_report`), each with a `min_mode`, a `writes` flag and, for tools that return text from notes, `data`; each runs `python -m brain` with `BRAIN_ACTOR=agent` |
 | `cli.py` · `brain kg …`, `brain hook prompt\|stop` | Commands for people and for turn hooks |
 | `guard.block_reason(…, write_tools)` | The shared write guard; an integration passes its platform's file tools; `_kg/` is covered by the `_` rule |
-| `integrations/mcp/brain_mcp.py` | The agent tools as an MCP server over stdio, standard library only, `--read-only` for level `suggest` |
+| `integrations/mcp/brain_mcp.py` | The agent tools as an MCP server over stdio, standard library only; `readOnlyHint` is "not `writes`"; `--read-only` is the suggest level (ADR-30) |
 | `integrations/claude-code/` | `write_guard.py` and the hook settings for read-before and remember-after |
-| `integrations/javis/brain-standard/` | A thin Javis OS adapter: registers the agent tools, calls the guard with Javis's tool names |
 
 Details: [knowledge-graph.md](knowledge-graph.md) (data model, sources, trust, configuration), [integrations.md](integrations.md) (platforms, adapters, security).
 
@@ -505,7 +506,7 @@ The submitted file itself is never deleted or changed. The title in the Inbox li
 | Item | Specification |
 | --- | --- |
 | Syntax | `brain check` |
-| Reads | `inbox_agent`, `literature`, `permanent`, `fleeting`, `projects`, `next_actions` (including `@javis` labels) |
+| Reads | `inbox_agent`, `literature`, `permanent`, `fleeting`, `projects`, `next_actions` (including `@agent` labels) |
 | Writes | Nothing |
 | Output | `Errors (n):` and `Warnings (m):`, one `  - …` line each; `Vault is clean.` when there is nothing |
 | Exit code | 0 no errors (warnings allowed); 1 at least one error |
@@ -569,8 +570,8 @@ Each metric in `metrics.measure` (the 7-day window is the days `> today − 7`):
 | --- | --- | --- |
 | Whenever something comes to mind | Capture it at once | `brain capture` |
 | Whenever an agent researches | Write a record, submit it | `brain submit` |
-| After clarifying | Assign the tasks Javis can do | `brain assign` |
-| Every 30 minutes, in a Javis loop | Take assigned tasks, do them, report | `brain assigned`, `brain report` |
+| After clarifying | Assign the tasks the assistant can do | `brain assign` |
+| Every 30 minutes, in an assistant loop | Take assigned tasks, do them, report | `brain assigned`, `brain report` |
 | Every turn of work | Check, close the turn, commit | `brain check`, `brain turn` |
 | Every morning, 30–45 minutes | Pick at most 3 tasks (`[rhythm] daily_pick_max`), do at least 1, review 15–20 cards | None |
 | Sunday, 30 minutes | Weekly Review following `weekly/_template-weekly.md` | `brain weekly --save` |
@@ -623,10 +624,10 @@ Links I1–I7 are done by people or agents by hand; the CLI does not check them 
 | Item | Specification |
 | --- | --- |
 | Syntax | <code>brain assign &lt;match&gt; &lt;suggest&#124;auto&#124;full&gt;</code> |
-| Who runs it | Only the owner. The plugin has no tool for it; the hook stops an AI from adding a label (section 5.4) |
-| Steps | 1. The level must be in `[assistant] levels`. 2. Collapse the whitespace of `match`. 3. Find the `- [ ]` lines in Next Actions containing `match` (case-insensitive). 4. Not exactly 1 line → stderr `Need exactly 1 open next action containing '…', found n.`, code 2. 5. The line already has a label → stderr, code 2. 6. Append ` · @javis:<level> · assigned <today>` and write the file |
+| Who runs it | Only the owner. No agent tool exists for it, the CLI refuses it when `BRAIN_ACTOR=agent`, and the Claude Code hook stops an AI from adding a label (section 5.4) |
+| Steps | 1. The level must be in `[assistant] levels`. 2. Collapse the whitespace of `match`. 3. Find the `- [ ]` lines in Next Actions containing `match` (case-insensitive). 4. Not exactly 1 line → stderr `Need exactly 1 open next action containing '…', found n.`, code 2. 5. The line already has a label → stderr, code 2. 6. Append ` · @agent:<level> · assigned <today>`, and ` · id:<id>` when the line has none (7), and write the file; only that line changes. 7. The id is `id_prefix` plus `id_length` hex characters of `sha1(stamp|line|n)`, with `n` raised until the id is unused in Next Actions (ADR-25) |
 | Writes | `10-Action/11-next-actions.md` |
-| Output | `Assigned to Javis (<level>): <line>` |
+| Output | `Assigned to <assistant name> (<level>): <line>`, and the id |
 | Exit code | 0; 2 not exactly 1 match, already assigned, or unknown level |
 
 ### 6.10 `brain assigned`
@@ -635,73 +636,77 @@ Links I1–I7 are done by people or agents by hand; the CLI does not check them 
 | --- | --- |
 | Syntax | <code>brain assigned [--level suggest&#124;auto&#124;full]</code> |
 | Reads | Next Actions |
-| Output | Each open task with a valid label whose level is at most `--level`: `<n> · <level> · <line>`. Nothing: `Nothing is assigned to Javis…` |
+| Output | Each open task with a valid label whose level is at most `--level`: `<n> · <level> · <line>`. Nothing: `Nothing is assigned to <assistant name>…` |
 | Exit code | 0; 2 unknown level |
 
-`<n>` is the position in the filtered list, counting from 1. A label without a level is not listed; `brain check` reports it as error AS-01.
+`<n>` is the position in the filtered list, counting from 1. The line is printed whole, so a task that has an id shows it (`… · id:t3fa9`); that id is what `brain report` takes to stay right when Next Actions changes. A label without a level is not listed; `brain check` reports it as error AS-01.
 
 ### 6.11 `brain report`
 
 | Item | Specification |
 | --- | --- |
-| Syntax | <code>brain report &lt;n&gt; &lt;result…&gt; [--level …]</code> |
-| Steps | 1. Empty result → code 2. 2. Build the list as `brain assigned --level` does; a number outside it → code 2. 3. Change `- [ ]` to `- [x]` and append ` · done <today>`. 4. Append to the Inbox `(javis) Result "<task>": <result>`, where `<task>` is the line without the label and dates, and `javis` is `[assistant] result_channel` |
+| Syntax | <code>brain report &lt;n or id&gt; &lt;result…&gt; [--level …]</code>, or <code>brain report --id=&lt;id&gt; &lt;result…&gt;</code> |
+| Steps | 1. Empty result, or neither a reference nor `--id` → code 2. 2. Build the list as `brain assigned --level` does. A reference of digits only is a position: a number outside the list → code 2. Anything else is an id: if more than one open next action carries it, at any level and assigned or not → code 2, nothing written (TM-06); if no open task at or below `--level` has it → code 2. 3. Change `- [ ]` to `- [x]` and append ` · done <today>`. 4. Append to the Inbox `(assistant) Result "<task>": <result>`, where `<task>` is the line without the label, id and dates, and `assistant` is `[assistant] result_channel` |
 | Writes | Next Actions, Inbox |
 | Output | `Done: <task>. The result is in the Inbox for clarifying.` |
-| Exit code | 0; 2 bad number, missing result or unknown level |
+| Exit code | 0; 2 bad number, unknown or duplicate id, missing result or unknown level |
 
-Javis's results enter the Inbox without G1 but go no further than Fleeting when clarified, like a chat export. Facts Javis looked up must already have been submitted separately with `brain submit`.
+The assistant's results enter the Inbox without G1 but go no further than Fleeting when clarified, like a chat export. Facts the assistant looked up must already have been submitted separately with `brain submit`. An id that starts with `-` is given as `--id=<id>` or after `--`.
 
 ### 6.12 The assistant loop
 
 ```mermaid
 sequenceDiagram
   actor U as Owner
-  participant J as Javis (auto loop)
-  participant P as Plugin + hook
+  participant A as Assistant (an auto run)
+  participant M as MCP server
   participant C as brain CLI
   participant N as Next Actions
   participant I as Inbox
-  U->>J: "capture: ask the accountant…" (Telegram)
-  J->>P: brain_capture(channel=telegram)
-  P->>C: brain capture … --channel telegram
+  U->>A: "capture: ask the accountant…" (Telegram)
+  A->>M: brain_capture(channel=telegram)
+  M->>C: brain capture … --channel telegram
   C->>I: (telegram) line
   U->>N: clarify into a next action
   U->>C: brain assign "accountant" auto
-  C->>N: … · @javis:auto · assigned <date>
-  J->>P: brain_assigned(max_level=auto)
-  P->>C: brain assigned --level auto
-  C-->>J: 1 · auto · …
-  J->>J: do the work: drafts, research
+  C->>N: … · @agent:auto · assigned <date> · id:t3fa9
+  A->>M: brain_assigned(max_level=auto)
+  M->>C: brain assigned --level auto
+  C-->>A: 1 · auto · … · id:t3fa9
+  A->>A: do the work: drafts, research
   opt facts it looked up
-    J->>P: brain_submit(record=…)
-    P->>C: brain submit <temp file>
+    A->>M: brain_submit(record=…)
+    M->>C: brain submit <temp file>
   end
-  J->>P: javis_edit_file(Next Actions, add @javis:full)
-  P-->>J: blocked: only the owner assigns
-  J->>P: brain_report(number=1, result, max_level=auto)
-  P->>C: brain report 1 "…" --level auto
+  A->>M: brain_report(id=t3fa9, result, max_level=auto)
+  M->>C: brain report t3fa9 "…" --level auto
   C->>N: - [x] … · done <date>
-  C->>I: (javis) Result "…": …
+  C->>I: (assistant) Result "…": …
   U->>I: clarify the result like any other item
 ```
 
-The level on the label is the task's ceiling, and it has the same names as the three Javis OS permission modes, so each loop runs at one level and calls `brain_assigned` with `max_level` set to that level.
+An assistant has no tool that assigns work, and `brain assign` is refused when `BRAIN_ACTOR=agent`. Where the platform's file tools can be hooked, the guard also stops a file write that adds or raises a label (section 5.4); where it cannot, the CLI's refusal and `brain check` (AS-01) are what is left (R15).
 
-| Level | Javis may | Never, at any level |
+The level on the label is the task's ceiling, so each run is started at one level and calls `brain_assigned` with `max_level` set to that level.
+
+| Level | The assistant may | Never, at any level |
 | --- | --- | --- |
 | `suggest` | Read the vault, research, submit through G1, propose, report | Assign or raise tasks, write permanent notes, delete data, skip G1, close or stop projects |
 | `auto` | Also: write drafts, code in the 50–59 area, issues on the board | |
 | `full` | Also: send messages, post, order, exactly as the task says | |
 
-| Tool | Runs | `min_mode` |
-| --- | --- | --- |
-| `brain_capture` | `brain capture --channel` | `safe` |
-| `brain_turn` | `brain turn` | `safe` |
-| `brain_submit(record, name)` or `brain_submit(file)` | `brain submit` | `readonly`: the record is written to a temporary folder outside the vault; the only write to the brain is the CLI's, after G1 |
-| `brain_check`, `brain_weekly` | `brain check`, `brain weekly` | `readonly` |
-| `brain_assigned(max_level)` | `brain assigned --level` | `readonly` |
-| `brain_report(number, result, max_level)` | `brain report --level` | `readonly`: the only write is the CLI's own bookkeeping |
+The tools (15, `agent_tools.TOOLS`). `min_mode` says which level may run a tool; `writes` says whether it changes the vault, `brain.toml` or a tracked file; `data` says its output can hold text from a note and is returned inside a `<brain-data>` frame (ADR-30, TM-02).
+
+| Tool | Runs | `min_mode` | `writes` | `data` |
+| --- | --- | --- | --- | --- |
+| `brain_where`, `brain_recall`, `brain_search`, `brain_read` | `where`, `kg ask`, `search --agent`, `read` | `readonly` | no | yes |
+| `brain_cite_check`, `brain_suggest`, `brain_assigned(max_level)` | `cite-check`, `kg suggest`, `assigned --level` | `readonly` | no | no |
+| `brain_check`, `brain_weekly` | `check`, `weekly` | `readonly` | no | yes (since 4.6.0, also when `check` exits 1) |
+| `brain_submit(record, name)`, `brain_submit(claim, …)` or `brain_submit(file)` | `submit` | `readonly`, so a `suggest` run may submit what it found | **yes**: Inbox and `inbox_agent` after G1, or the rejected log | no |
+| `brain_report(id or number, result, max_level)` | `report [--level]` | `readonly` | **yes**: Next Actions and the Inbox | no |
+| `brain_capture`, `brain_turn`, `brain_remember`, `brain_map_update` | `capture`, `turn`, `kg remember`, `kg drive` | `safe` | yes | no |
+
+`brain_submit` writes a `claim` or `record` to a temporary folder outside the vault and runs the CLI on it; a `file` must resolve (links and `..` followed) to a file inside the brain folder, or the tool refuses and runs nothing. The MCP `readOnlyHint` is "not `writes`", so `brain_submit` and `brain_report` are not labelled read-only. `brain_mcp.py --read-only` is the suggest level: the tools with `min_mode: readonly`, which is the read tools plus those two.
 
 ### 6.13 `brain migrate`
 
@@ -709,7 +714,7 @@ The level on the label is the task's ceiling, and it has the same names as the t
 | --- | --- |
 | Syntax | `brain migrate [--dry-run]` |
 | Needs | Only `brain.toml` at the root; it does not open the brain with the 4.0 configuration first, because the old tables would not merge |
-| Steps | 1. `brain.toml`: if it has a 3.0 table (`bo_nao`, `kiem_duyet`, `javis`…), rewrite it with the 4.0 tables and keys (`CONFIG_TABLES`) and the current version. 2. Rename files and folders (`RENAMES`: `_mau` → `_templates`, `phieu-nguon.md` → `source-record.md`, `Coding/50 He thong` → `Code/50 System`, `_log/k1.md` → `_log/rejected.md`; every `_mau-*.md` → `_template-*.md`), then remove folders left empty. 3. For every note: rename frontmatter keys (`FIELDS`) and the values `the` → `card`, `chua-kiem` → `unverified`, including commented-out keys in templates. 4. Convert line formats only in their own files (`LINE_RULES`): `giao`/`xong` dates in Next Actions; channels, result lines, reach names and the heading in the Inbox; turn types in the turn log; rejected lines in the rejected log. `Coding/` paths become `Code/` in every note |
+| Steps | 1. `brain.toml`: if it has a 3.0 table (`bo_nao`, `kiem_duyet`, the old assistant table…), rewrite it with the 4.0 tables and keys (`CONFIG_TABLES`) and the current version. 2. Rename files and folders (`RENAMES`: `_mau` → `_templates`, `phieu-nguon.md` → `source-record.md`, `Coding/50 He thong` → `Code/50 System`, `_log/k1.md` → `_log/rejected.md`; every `_mau-*.md` → `_template-*.md`), then remove folders left empty. 3. For every note: rename frontmatter keys (`FIELDS`) and the values `the` → `card`, `chua-kiem` → `unverified`, including commented-out keys in templates. 4. Convert line formats only in their own files (`LINE_RULES`): `giao`/`xong` dates in Next Actions; channels, result lines, reach names and the heading in the Inbox; turn types in the turn log; rejected lines in the rejected log. `Coding/` paths become `Code/` in every note |
 | Leaves alone | The body text of notes, beyond the rules above; anything already converted. Running it again prints `Nothing to migrate` |
 | Output | `Would change (n):` with `--dry-run`, else `Changed (n):`, one line per change, then a reminder to run `brain check` and commit |
 | Exit code | 0; 1 no `brain.toml` |
@@ -730,9 +735,9 @@ flowchart LR
     CLI2 --- VA["vault/ (git clone)"]
     ED["Editor: Obsidian, VS Code…"] --- VA
     AGT["Agents: Claude Code, Codex…"] --- CLI2
-    JOS2["Javis OS<br/>brain-standard plugin"] --- CLI2
+    MCP2["MCP server<br/>brain_mcp.py"] --- CLI2
   end
-  TG2["Telegram, voice"] --> JOS2
+  TG2["Telegram, voice"] --> AGT
   VA -- "push / pull" --> GH["Private git remote"]
   GH --> CL["Cloud agent<br/>temporary clone"]
   GH --> M2["Second machine"]
@@ -746,15 +751,15 @@ flowchart LR
 | Private git remote | Backup, sync, history | One private repository |
 | Second machine | Working elsewhere | Pull before working, push when done |
 | Cloud agent | Works on a temporary clone | Must commit and push before the session ends |
-| Javis OS | Captures from channels, runs follow-up loops | A laptop, mini PC or VPS with a checkout of the repository; Python 3.12 for Javis; background work on an API key |
+| A personal-agent platform | Captures from channels, runs follow-up loops through the MCP server | A laptop, mini PC or VPS with a checkout of the repository; background work on an API key |
 | Docker (optional) | Runs the CLI where Python 3.11+ is missing | Docker; the image `dfat243/brain_standard` holds only `tools/brain/`, the brain is mounted at `/brain` at run time |
 
 ### 7.2 Install and upgrade
 
 1. Create a private repository from the Brain_Standard package and clone it.
-2. Run `bin/brain --version`; it must print `brain 4.0.1`. There is no build or install step. Without Python, run the image from the brain's folder instead: `docker run --rm -v "$PWD:/brain" dfat243/brain_standard --version`.
+2. Run `bin/brain --version`; it must print the version in `tools/brain/defaults.toml`. There is no build or install step. Without Python, run the image from the brain's folder instead: `docker run --rm -v "$PWD:/brain" dfat243/brain_standard --version`.
 3. Copy `vault/AGENTS.md` to the root under the name your tool reads.
-4. Upgrade: pull the new `tools/`, `bin/`, `docs/` and `integrations/`, and read the CHANGELOG. New parameters arrive with `tools/brain/defaults.toml`, so `brain.toml` only changes when you want to override something. Details: [getting-started.md](getting-started.md), section 11.
+4. Upgrade with `bin/update_brain.py` (or `bin\update-brain.ps1`, ADR-26), and read the CHANGELOG. It replaces `docs`, `tools`, `bin`, `tests`, `integrations` and `CHANGELOG.md` only, runs the standard's tests on your machine and rolls back if they fail. It never edits `brain.toml` and never deletes a file: at the end it prints the files the standard once had and has since deleted that your brain still holds, and the `version` line of `brain.toml` when it differs from the new version; you fix both by hand. New parameters arrive with `tools/brain/defaults.toml`, so `brain.toml` only changes when you want to override something. Details: [getting-started.md](getting-started.md), section 11.
 5. From 3.0 (or 2.2) to 4.0: after pulling, run `brain migrate --dry-run`, then `brain migrate`, `brain check`, review the diff and commit. Copy `vault/AGENTS.md` and the templates from the standard again if you want them in English. See [migration.md](migration.md).
 
 ### 7.3 Backup and restore
@@ -765,21 +770,20 @@ flowchart LR
 | A mistaken edit, or an agent broke something | `git log`, `git restore` or `git revert` |
 | Broken remote | Every clone is a full copy |
 | A migration you don't want | `git restore .` before committing, or `git revert` the migration commit |
-| Broken retrieval index **(proposed)** | Delete `.brain/`, run `brain index --rebuild` |
-| Javis did something wrong | Disable the plugin on the Javis Plugins page; `git revert` Javis's commits |
+| Broken search index | Delete `.brain/`, run `brain index --rebuild` |
+| An assistant did something wrong | Disconnect its MCP server; `git revert` its commits |
 
-### 7.4 Deploying Javis OS
+### 7.4 Connecting an agent platform
 
-A summary of [integrations/javis/README.md](../integrations/javis/README.md), which has every step:
+A summary of [integrations.md](integrations.md) and [../integrations/mcp/README.md](../integrations/mcp/README.md):
 
-1. Install Javis OS; background work on an API key.
-2. Point the brain at the repository root (the folder with `brain.toml`), not `vault/`; don't press "normalise structure".
-3. Add Javis's logs and caches and `drafts/` to `.gitignore`.
-4. Self-learning: Dry run or Suggest; Wiki, Skills and Curator off; no INGEST.
-5. Paste the shared rule block into a Javis project's instructions; copy `AGENTS.md` and `CLAUDE.md` to the root.
-6. Copy `integrations/javis/brain-standard/` to `plugins/`, read it, enable it.
-7. Declare the `write_guard.py` hook in `.claude/settings.json`.
-8. Create the "Javis · suggest" loop; add "Javis · auto" after 2 stable weeks; switch "Javis · full" on only when there is work for it.
+1. Run the platform on a machine that has a checkout of the repository; background work on an API key.
+2. Point its MCP server at the repository root (the folder with `brain.toml`), not `vault/`, with `--root`. Use `--read-only` first: it is the suggest level, not read-only (ADR-30).
+3. Add the platform's logs and caches and `drafts/` to `.gitignore`.
+4. Self-learning features that write notes or a wiki on their own: dry run or off; they do not go through the guard.
+5. Paste the shared rule block into the platform's project instructions; copy `AGENTS.md` and `CLAUDE.md` to the root.
+6. For Claude Code, declare the hooks of `integrations/claude-code/` in `.claude/settings.json`.
+7. Create one run per level: a `suggest` run first; an `auto` run after 2 stable weeks; a `full` run only when there is work for it.
 
 ## 8. Cross-cutting concepts
 
@@ -832,7 +836,7 @@ Each note is a Markdown file. Frontmatter is optional and sits at the top of the
 | `people` | No | People involved (read as a string, R1) | |
 | `stop_reason` | Should when stopped | | AC-03 |
 
-**Next action assigned to Javis**: no frontmatter; the label is on the line, grammar in section 8.2. `@javis` without a valid level is error AS-01.
+**Next action assigned to the assistant**: no frontmatter; the label and the id are on the line, grammar in section 8.2. `@agent` without a valid level is error AS-01.
 
 **Fleeting**: no required frontmatter; `date` recommended. **Area**: `type: area`, `standard`, `project_this_quarter`. **MOC**: `type: moc`, the body is a list of links.
 
@@ -851,17 +855,17 @@ rejected_line = stamp " rejected · " grade " · " file_name " · " source
 turn_line    = stamp " " turn_type " · " summary
 task_line    = "- [" (" " | "x") "] " verb " …" [" · @" context] [" · ~" minutes "'"] [" · [[" project "]]"] [" · #" issue] [assignment]
 assignment   = " · " label ":" level " · assigned " date [" · " id_key ":" task_id] [" · done " date]
-task_id      = id_prefix 1*hex                 (made by brain assign: id_prefix + id_length hex characters; read: a letter, then letters, digits, "-")
+task_id      = id_prefix 1*hex                 (made by brain assign: id_prefix + id_length hex characters; read: an optional "-", a letter, then letters, digits, "-")
 result_line  = stamp " (" result_channel ") Result \"" task "\": " result
 jdex_line    = "- " AC.ID " " name " · location: " path [" · project: [[…]]"] [" · repo: …"] [" · board: …"] " · status: " status
 
-channel      = "hand" | "voice" | "telegram" | "mcp" | "export" | "javis" | …
+channel      = "hand" | "voice" | "telegram" | "mcp" | "export" | "assistant" | …
 id_key       = "id"                            ([assistant] id_key; id_prefix "t", id_length 4)
-label        = "@javis"                        ([assistant] label)
+label        = "@agent"                        ([assistant] label)
 level        = "suggest" | "auto" | "full"     ([assistant] levels)
 turn_type    = "task" | "idea" | "file" | "drop"   ([turn] types)
 reach_name   = "flashcard" | "literature" | "fleeting (unverified)"   ([gates.reach_names])
-result_channel = "javis"                       ([assistant] result_channel)
+result_channel = "assistant"                    ([assistant] result_channel)
 ```
 
 `notes.DATED_LINE_RE` (`^- \[(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?\]`) is shared by the Inbox, `rejected.md` and `turns.md` to read dates. A done task is `- [x]`. A task has an id only after `brain assign` (4.6.0): ` · id:t3fa9` after `assigned <date>`; `brain report` takes the id or the position, and a line written by hand never gets one. Internal links look like `[[note-name]]` (`notes.LINK_RE`).
@@ -922,7 +926,7 @@ Every rule has a code that docs, tests, CLI messages and (later) the retrieval i
 | EX-02 | Warning | active project | No `board`, and Next Actions has no `[[<file name>]]` | `EX-02 · <f>: active project has no task in Next Actions or on a board` | `execution.warn_project_without_task` |
 | EX-03 | Warning | active project | Past `due` | `EX-03 · <f>: past its due date …` | |
 | AC-03 | Warning | stopped project | No `stop_reason` | `AC-03 · <f>: stopped project should record a stop_reason` | |
-| AS-01 | Error | open labelled next action | No level, or a level outside `[assistant] levels` | `AS-01 · next action line n: @javis needs a level (…)` | `assistant.label`, `assistant.levels` |
+| AS-01 | Error | open labelled next action | No level, or a level outside `[assistant] levels` | `AS-01 · next action line n: @agent needs a level (…)` | `assistant.label`, `assistant.levels` |
 | AS-02 | Warning | open labelled next action | `assigned` older than `stale_after_days` | `AS-02 · next action line n: assigned n days ago …` | `assistant.stale_after_days` |
 | G4-01 | Warning | literature, permanent (`[checks] card_lanes`) | `cards` is a whole number above 0, a readable `grade`, credibility outside `gates.card_credibility` | `G4-01 · <f>: has 2 cards but grade B3; cards need credibility 1–2` | `checks.g4_cards`, `checks.card_lanes` |
 | G4-02 | Warning | as G4-01 | `cards` above 0, a readable `grade`, past `valid_until` | `G4-02 · <f>: has 2 cards but is past its valid_until date (…)` | `checks.g4_cards` |
@@ -980,16 +984,15 @@ Notes: G2 and G3 apply only when a note has a `grade`, because literature and pe
 | `drive.jd_index` | Path, relative to the vault | `"Code/50 System/50.00 Index (JDex).md"` | `drive`, and JD-01, JD-02 even when `drive.enabled` is false |
 | `drive.jd_example_headings` | List | `["format"]` | `drive.jd_entries`, JD-01, JD-02 |
 | `assistant.id_key`, `id_prefix`, `id_length` | String, string, integer | `"id"`, `"t"` (starts with a letter), 4 | `assign` (adds the id), `report`, AS-03 |
-| `assistant.name` | String | `"Javis"` | Messages, help |
-| `assistant.label` | String | `"@javis"` | `assign`, `assigned`, `report`, AS-01, the guard |
-| `assistant.levels` | List, lowest first | `suggest`, `auto`, `full` | `assign`, `assigned --level`, AS-01, the plugin |
+| `assistant.name` | String | `"the assistant"` | Messages, help |
+| `assistant.label` | String | `"@agent"` | `assign`, `assigned`, `report`, AS-01, the guard |
+| `assistant.levels` | List, lowest first | `suggest`, `auto`, `full` | `assign`, `assigned --level`, AS-01, the agent tools |
 | `assistant.stale_after_days` | Integer | 7 | AS-02, `weekly` |
-| `assistant.result_channel` | String | `"javis"` | `report` |
-| `assistant.plugin.timeout_seconds` | Integer | 60 | The plugin |
-| `assistant.plugin.default_channel` | String | `"javis"` | `brain_capture` |
+| `assistant.result_channel` | String | `"assistant"` | `report` |
 | `assistant.guard.protected` | List of `[paths]` keys | `permanent`, `inbox_agent` | The guard |
 | `assistant.guard.label_file` | `[paths]` key | `next_actions` | The guard |
-| `assistant.guard.write_tools` | List | Javis and Claude Code write tools | The guard |
+| `assistant.guard.write_tools` | List | Claude Code's write tools (an adapter passes its own) | The guard |
+| `checks.max_value_chars` | Integer | 40 | A value taken from a note and repeated in a finding is cut to this many characters, with `…`, and loses control, format and line-separator characters (`checks.shown`, TM-02) |
 
 ### 8.6 Finding the brain's root
 
@@ -1040,12 +1043,17 @@ Agents should rely on exit codes, not on the message text.
 | Bypassing G1 with a comment-only field | `archived:   # none yet` | Fixed in 4.0: a value that is only a comment counts as empty (`test_comment_only_field_counts_as_empty`) | |
 | Leaking personal data | Public repository; notes pasted into an outside AI | Recommend a private repository and sharing only the notes needed | Not checked automatically |
 | Data loss | An agent deletes files | The "never delete" rule; git | Depends on the agent complying |
-| A path outside the vault **(proposed)** | An MCP tool reads `../../.ssh` | Path check in `read_note` (section 12.10) | |
-| Javis assigns or raises its own tasks | Changes `@javis:suggest` to `@javis:full` | No assign tool; the hook blocks new or raised labels; AS-01 | A shell write bypasses the hook (R15) |
-| Javis writes a permanent note or straight into the agent Inbox | Writes a file in `30-Knowledge/permanent/` | The hook blocks it; KN-01, G3 | As above |
-| Javis takes a wrong real-world action | Sends the wrong email at `full` | Only `full`-labelled tasks; the `full` loop is on only when needed | The hook and the CLI can't see outside actions (R17) |
-| A Javis result carries unverified facts | A number inside the result sentence | Results go no further than Fleeting; facts must go through `brain submit` | A rule for the person clarifying; the CLI doesn't check it (R3) |
-| Javis OS self-learning writes a wiki | Javis distils chats into knowledge | Self-learning in a non-writing mode (section 7.4) | The self-learning writer does not go through the hook |
+| A path outside the vault | An MCP tool reads `../../.ssh` | `reading.safe_path` refuses it (exit 4); `brain_submit`'s `file` must be inside the brain (ADR-30) | A shell can still read anything (R15) |
+| The assistant assigns or raises its own tasks | Changes `@agent:suggest` to `@agent:full` | No assign tool; the CLI refuses `brain assign` to an agent; the Claude Code hook blocks new or raised labels; AS-01 | A shell write bypasses the hook (R15) |
+| The assistant writes a permanent note or straight into the agent Inbox | Writes a file in `30-Knowledge/permanent/` | The Claude Code hook blocks it; no tool writes there; KN-01, G3 | A platform with no hook; a shell write (R15) |
+| The assistant takes a wrong real-world action | Sends the wrong email at `full` | Only `full`-labelled tasks; the `full` run is on only when needed | The hook and the CLI can't see outside actions (R17) |
+| An assistant result carries unverified facts | A number inside the result sentence | Results go no further than Fleeting; facts must go through `brain submit` | A rule for the person clarifying; the CLI doesn't check it (R3) |
+| A platform's self-learning writes a wiki | The agent distils chats into knowledge | Self-learning in a non-writing mode (section 7.4) | The self-learning writer does not go through the hook |
+| A tool labelled read-only writes (TM-14) | `brain_submit` or `brain_report` called by a client that trusts `readOnlyHint` | Each tool declares `writes`; `readOnlyHint` is "not `writes`"; `--read-only` is documented as the suggest level (ADR-30) | A client that ignores the hint |
+| `brain_submit` reads a file outside the brain (TM-14) | `file` = `/home/me/.ssh/notes.md` or `../x.md` | `agent_tools.inside_brain` resolves the path and accepts only a file inside the brain folder | An agent with a shell can still run `brain submit <path>` itself (R15) |
+| A note's text steers the agent through a check or weekly result (TM-02) | A `grade` or `due` written as an instruction | `brain_check` and `brain_weekly` are framed as data, also when `check` exits 1; a value repeated in a finding is cut to 40 characters and loses control characters | The agent must still obey the frame |
+| Two tasks share an id (TM-06) | An id copied to a second line | `brain report` refuses and writes nothing; AS-03 lists both lines | None |
+| A rule silenced without a switch (TM-01) | `frontmatter_lanes = []`, `[drive] jd_index = ""` | CK-01 names them as it names a switch set to `false` | `brain turn` does not print notes (ADR-24) |
 | `brain migrate` damages personal notes | A rule rewrites words in a note's body | Line rules apply only to their own list files; bodies are not translated; dry run first; git | Paths written as `Coding/` in note bodies are rewritten to `Code/` on purpose |
 
 ### 8.12 Test strategy and traceability
@@ -1081,10 +1089,13 @@ CI (`.github/workflows/ci.yml`) runs the suite on every push to `main` and every
 | `test_report_checks_off_and_writes_inbox` | F15, `result_line` |
 | `test_check_assignment_rules` | F16, AS-01, AS-02 |
 | `test_weekly_counts_assignments` | F17 |
-| `tests/test_javis_plugin.py` (24 runs) | F18: tools run the right CLI command, `min_mode`, `brain_submit` from record text, the guard blocks permanent notes, agent items, templates and labels, guard paths from configuration; the Claude Code hook |
-| `tests/test_rules.py` (61) | 4.6.0: every rule of G4, JD, FM-01, VD-02, EX-04, VR (right case, wrong case, switch off, no error), the template vault has no finding and no note, `hints()` and its `Note:` lines (not counted, same exit code), CK-01, no socket, no file written, `BRAIN_NOW` |
-| `tests/test_task_ids.py` (29) | 4.6.0: `assign` adds and keeps ids and touches one line, `report` by id or number, unknown id exits 2, AS-03, id settings |
+| `tests/test_agent_tools.py` | F18: each tool runs the right CLI command, `min_mode`, `writes`, `readOnlyHint` follows `writes` and the tools without it write nothing, `--read-only` lists exactly the two writing tools, `brain_submit` from record text, a `file` outside the brain refused (path, `..`, link), `brain_check` and `brain_weekly` framed (also on exit 1), `brain_report` by id |
+| `tests/test_guard.py` | F18: the guard blocks permanent notes, agent items, templates, the graph files and added or raised labels, reads its paths from configuration, guards only the listed write tools; the Claude Code hook |
+| `tests/test_rules.py` | 4.6.0: every rule of G4, JD, FM-01, VD-02, EX-04, VR (right case, wrong case, switch off, no error), the template vault has no finding and no note, `hints()` and its `Note:` lines (not counted, same exit code), CK-01 including emptied lanes and `jd_index`, values cut to 40 characters, link loops and links in JD-01 and JD-02, no socket, no file written, `BRAIN_NOW` |
+| `tests/test_task_ids.py` | 4.6.0: `assign` adds and keeps ids and touches one line, `report` by id or number, unknown and duplicate ids exit 2 and write nothing, ids that start with `-`, AS-03, id settings |
 | `tests/test_golden_45.py` (3) | 4.6.0: `check`, `assign`, `assigned`, `report <n>`, `weekly`, `kg build` equal 4.5.0's (captured at f606799) once the id segment is taken out |
+| `tests/test_update.py` | `bin/update_brain.py`: only the standard's paths replaced, notes and settings untouched, commit, dry run, refusal over uncommitted work, full rollback, the reminders (files the standard dropped, never your own; the `brain.toml` version line; nothing edited or deleted), the summary line when a `Note:` follows `Vault is clean.` |
+| `tests/test_repo_hygiene.py` | NFR-03, FR-14, FR-17 (ADR-29): no import outside the standard library in `tools/brain/`, `bin/` and `integrations/`; the removed plugin and its test are gone; the word of the removed platform appears only in the files and the two DAB ranges that are history; `docs/migration.md` does not point at the removed folder |
 | `tests/test_migrate.py` (6) | F20: dry run changes nothing; config, files, frontmatter and lines converted; lines only in their own files; the migrated brain works; idempotent |
 
 No tests yet for: G1-02 and G1-03 inside `check`; G2-01; G3-01; KN-02; AC-01; AC-03; EX-03; `strict = false`; finding the root through `BRAIN_ROOT`.
@@ -1094,7 +1105,7 @@ No tests yet for: G1-02 and G1-03 inside `check`; G2-01; G3-01; KN-02; AC-01; AC
 - The version lives in `brain.version` in `tools/brain/defaults.toml` (what `brain --version` prints) and in the CHANGELOG; a brain's `brain.toml` may record the version it was created or migrated with.
 - A z release never changes the data format. A y release may add frontmatter or configuration keys but keeps old keys working. An x release may change the shape of the flow or the names, and ships with a migration.
 - New configuration keys always get a default in `defaults.toml`, so an older `brain.toml` keeps working.
-- 3.0 raised x because the flow changed shape: Javis holds both ends. 2.2 data needed no conversion.
+- 3.0 raised x because the flow changed shape: the assistant holds both ends. 2.2 data needed no conversion.
 - 4.0 raises x because every name changes: commands, keys, codes, files. The flow is the same. 3.0 data is converted once by `brain migrate`; there are no Vietnamese aliases.
 
 ## 9. Architecture decisions
@@ -1175,6 +1186,7 @@ Each ADR records the context, the decision, the options considered and the conse
 - **Decision:** Javis captures into the Inbox and follows up on assigned tasks; the owner clarifies. Javis's results return to the Inbox.
 - **Options considered:** Javis clarifies on its own (fast, but bypasses the owner's decision and G1); no AI doing work for the owner (stay manual).
 - **Consequences:** Nothing enters a lane without passing through a person. The Inbox gets result lines; the Weekly Review measures assignments.
+- **Since 4.2 and 4.6.0:** the assistant is any platform (ADR-18); the one adapter written for a single platform was removed in 4.6.0 (ADR-29).
 
 ### ADR-11 · Assign with a label on the line; only the owner adds it
 
@@ -1183,6 +1195,7 @@ Each ADR records the context, the decision, the options considered and the conse
 - **Decision:** A `@javis:<suggest|auto|full>` label with the assignment date on the next action line itself; only `brain assign` adds it; the plugin has no assign tool; a hook blocks an AI from adding or raising a label.
 - **Options considered:** A separate "Assigned to Javis" section (moving lines back and forth, losing the project link); two levels, yes or no (can't separate drafting from really sending); trusting the prompt (not a real barrier).
 - **Consequences:** The three levels share the Javis OS permission-mode names, so a loop's mode is a natural ceiling. `brain report` uses the position in the filtered list (R14).
+- **Since 4.6.0:** the label is `@agent`, and `brain assign` also adds an id (ADR-25). Only the Claude Code hook is left to block an AI from adding a label.
 
 ### ADR-12 · The CLI's bookkeeping tools run read-only
 
@@ -1191,20 +1204,21 @@ Each ADR records the context, the decision, the options considered and the conse
 - **Decision:** `brain_submit` takes the record as text, writes it to a temporary folder outside the vault and runs the CLI; `brain_submit` and `brain_report` declare `min_mode: readonly`. The only write to the brain is the CLI's, after G1 or when marking done.
 - **Options considered:** Keep `safe` and document `suggest` as read-only (research would need `auto`); let `suggest` write files in `drafts/` (widens the lowest level's write rights).
 - **Consequences:** `suggest` keeps its meaning: read, research, submit through G1, propose, report. The plugin must keep its promise to write nothing else at that level.
+- **Since 4.6.0 (ADR-30):** `min_mode: readonly` is kept, but it only decides which tools a suggest-level run may use. Whether a tool writes is the separate `writes` flag, and the MCP `readOnlyHint` follows `writes`, so `brain_submit` and `brain_report` are not labelled read-only.
 
 ### ADR-13 · A package of single-purpose modules, defaults in a TOML file
 
 - **Status:** Accepted (4.0.0). Supersedes ADR-02.
-- **Context:** The single file had grown to mix configuration, parsing, gates, checks, metrics, the assistant loop and argument parsing. The Javis plugin and the Claude Code hook needed one rule, the write guard, and had to import the whole CLI. Paths, thresholds, labels, levels, turn types and fixed message parts were constants scattered through the code.
-- **Decision:** `tools/brain/` becomes a package of modules with one job each (`config`, `notes`, `gates`, `intake`, `checks`, `metrics`, `assistant`, `guard`, `migrate`, `cli`), run with `python -m brain`. Every parameter lives in `tools/brain/defaults.toml`; a brain's `brain.toml` overrides only what it changes; `config.merge` merges them recursively. Commands validate against the merged configuration, not lists fixed in the parser. The plugin and the hook import `brain.guard` from the repository they serve.
+- **Context:** The single file had grown to mix configuration, parsing, gates, checks, metrics, the assistant loop and argument parsing. The plugin for a single platform and the Claude Code hook needed one rule, the write guard, and had to import the whole CLI. Paths, thresholds, labels, levels, turn types and fixed message parts were constants scattered through the code.
+- **Decision:** `tools/brain/` becomes a package of modules with one job each (`config`, `notes`, `gates`, `intake`, `checks`, `metrics`, `assistant`, `guard`, `migrate`, `cli`), run with `python -m brain`. Every parameter lives in `tools/brain/defaults.toml`; a brain's `brain.toml` overrides only what it changes; `config.merge` merges them recursively. Commands validate against the merged configuration, not lists fixed in the parser. The hook imports `brain.guard` from the repository it serves.
 - **Options considered:** Keep one file and move constants to the top (still not reusable piecemeal); a pip-installable package (an install step, against Q3); configuration in Python (not editable by non-programmers).
-- **Consequences:** Still standard library only and still no install step (`bin/brain` sets `PYTHONPATH`). A rule changes in one module and reaches the CLI, the plugin and the hook together. New parameters reach existing brains with `tools/`. A long-running Javis process serving several brains must load each repository's own package (`brain_package`).
+- **Consequences:** Still standard library only and still no install step (`bin/brain` sets `PYTHONPATH`). A rule changes in one module and reaches the CLI, the tools and the hook together. New parameters reach existing brains with `tools/`.
 
 ### ADR-14 · English names, chosen for meaning
 
 - **Status:** Accepted (4.0.0). Supersedes ADR-09.
 - **Context:** Vietnamese names without diacritics are hard to read for anyone outside Vietnam, and even for Vietnamese readers they lose meaning (`ma`, `the`, `han` are ambiguous without accents). The owner wants the standard reusable and shareable.
-- **Decision:** Commands, modules, functions, configuration keys, frontmatter keys, rule codes, file and folder names, messages and docs are in English. Names describe what a thing does rather than translating the old word: `nop` → `submit`, `k1_toi_da` → `max_reach`, `chan_cung` → `strict`, `javis` → `assigned`, `xong` → `report`. One language only, no translation layer. Old data is converted once by `brain migrate`; there are no Vietnamese aliases. The full mapping is in [glossary.md](glossary.md).
+- **Decision:** Commands, modules, functions, configuration keys, frontmatter keys, rule codes, file and folder names, messages and docs are in English. Names describe what a thing does rather than translating the old word: `nop` → `submit`, `k1_toi_da` → `max_reach`, `chan_cung` → `strict`, the old assistant command → `assigned`, `xong` → `report`. One language only, no translation layer. Old data is converted once by `brain migrate`; there are no Vietnamese aliases. The full mapping is in [glossary.md](glossary.md).
 - **Options considered:** Aliases for both languages (twice the surface to test and document, ambiguous docs); an i18n layer for messages (more code than value for one user); keep Vietnamese (blocks sharing).
 - **Consequences:** A breaking change, hence 4.0. Personal notes keep whatever language their owner writes in; only the structure is English. The archived 2.2.1 snapshot and the 3.0 test fixture keep their Vietnamese names on purpose.
 
@@ -1230,9 +1244,9 @@ Each ADR records the context, the decision, the options considered and the conse
 
 ### ADR-18 · A platform-neutral core with one adapter per platform
 
-- **Status:** Accepted (4.2.0). Amends ADR-10: the assistant at both ends is any platform, not Javis by name.
-- **Decision:** `[assistant]` defaults to a neutral name and the `@agent` label. One tool definition (`agent_tools.TOOLS`) and one write guard serve every platform; each platform gets a thin adapter in `integrations/` that translates and never decides. MCP over stdio is the default adapter; Javis OS keeps a plugin because its hook also guards Javis's own file tools. `brain assign` is refused when `BRAIN_ACTOR=agent`.
-- **Consequences:** A new platform costs a configuration block, not code in the core. `brain migrate` moves `@javis` labels to the configured label unless `brain.toml` keeps `@javis`.
+- **Status:** Accepted (4.2.0). Amends ADR-10: the assistant at both ends is any platform, not one by name.
+- **Decision:** `[assistant]` defaults to a neutral name and the `@agent` label. One tool definition (`agent_tools.TOOLS`) and one write guard serve every platform; each platform gets a thin adapter in `integrations/` that translates and never decides. MCP over stdio is the default adapter. The one plugin written for a single platform existed only to let the guard cover that platform's own file tools; it was removed in 4.6.0 (ADR-29), and the Claude Code hook is now the only adapter that hooks a platform's file tools. `brain assign` is refused when `BRAIN_ACTOR=agent`.
+- **Consequences:** A new platform costs a configuration block, not code in the core. `brain migrate` moves the labels of a 3.0 or 4.0 brain to the configured label unless `brain.toml` keeps the old one.
 
 ### ADR-19 · Design suggestions are vetted before they are adopted
 
@@ -1270,6 +1284,7 @@ Each ADR records the context, the decision, the options considered and the conse
 - **Decision:** `hints(brain) -> list[str]` returns VR-02 (second version number differs), then CK-01: one line that lists every on/off key of `[checks]` that is `false`. `cmd_check` prints each as `Note: <hint>` after `print_findings`. CK-01 has no switch of its own. Rules and `hints()` read a switch through the same `rule_on()`. `brain turn`, the dashboard (`schema: 1`) and `update_brain.py` do not call it; the MCP tool `brain_check` gets the lines because it runs `brain check`.
 - **Options considered:** `brain turn` also prints notes (noise every turn); a third list from `check()` (changes its signature); a field in the dashboard; no reminder; `brain.toml` under the write guard.
 - **Consequences:** `check()` and its callers do not change. Switching a rule off is still allowed but is no longer silent: every `brain check` says so until it is on again. `git diff` still shows who edited `brain.toml`. A brain that only runs `brain turn` never sees the notes.
+- **Update (M2, TM-01 remainder):** CK-01 also names a lane list emptied to `[]` (`frontmatter_lanes`, `valid_until_lanes`, `card_lanes`) and `[drive] jd_index = ""`, because either silences the rules that read it. Still one merged line, still no switch of its own.
 
 ### ADR-25 · Task ids: ` · id:<prefix><hash>` added by `brain assign`; `brain report` takes an id or a position
 
@@ -1278,6 +1293,31 @@ Each ADR records the context, the decision, the options considered and the conse
 - **Decision:** `assign` appends ` · id:<id>` after `assigned <date>` when the line has none (it keeps an existing one). The id is `id_prefix` (starts with a letter, default `t`) plus `id_length` (4) hex characters of `sha1(stamp|line|n)`, with `n` raised until the id is unused in the file. `report`: an argument of digits only is a position, anything else is an id of an open task at or below `--level`; no match exits 2 and writes nothing. AS-03 warns about a duplicate id or an id of digits only. The knowledge graph, the guard and `migrate` ignore the segment.
 - **Options considered:** a counter (`t1`, `t2`; reused after a delete); an id by date; a random id (not testable); an Obsidian `^id` at the end of the line (clashes with `· done`); the id at the start of the line (becomes part of the graph title).
 - **Consequences:** No file format change and no migration; still a y version. Tasks written by hand and unassigned have no id. Ids are fixed by `BRAIN_NOW` in tests.
+- **Update (M2, TM-06, BUG-01):** `report` refuses (code 2, nothing written) when more than one open next action carries the id, at any level and assigned or not. A hand-written id may start with `-`; `brain report --id=<id>` and `brain report -- <id>` reach it, and `brain_report` passes such an id as `--id=<id>`. Ids made by the CLI still start with a letter.
+
+### ADR-26 · `update_brain.py` only reminds: the version line and files the standard dropped
+
+- **Status:** Accepted (Dave, 28/11/2026). Built in M2 of 4.6.0. SAD ADR-05.
+- **Context:** `git checkout standard/main -- <paths>` replaces files but deletes none, so a brain updated across the removal of a file keeps it. The script never edits `brain.toml`, so a brain's recorded `version` stays old. Dave: only remind, never edit or delete, with or without `--commit` (26/11).
+- **Decision:** After every run that does not fail (dry run and "Already up to date" included), `update_brain.py` prints two reminders. `standard_removed()`: the files the brain tracks in the six paths that the standard's history once deleted (`git log --diff-filter=D --no-renames`) and that `standard/main` no longer has, grouped by the top-most folder whose tracked files are all in the list (`integrations/oldplatform/ (2 files)`). `version_note()`: a line when `brain.toml` records a readable version other than the one installed. Nothing is deleted and `brain.toml` is not edited.
+- **Options considered:** every tracked file the standard lacks (lists the owner's own files as if they should go); a manifest file in the standard (one more file to keep in step); deleting the files (against Dave's choice).
+- **Consequences:** A file of the owner's own is never listed, because it never appears in the standard's history of deletions. A shallow clone of the standard may miss a deletion: the reminder then omits a file, never names a wrong one. The reminders print after the rollback point, so a failed update prints neither.
+
+### ADR-29 · The repository checks are Python tests, not CI steps
+
+- **Status:** Accepted (Dave, 28/11/2026). Built in M2 of 4.6.0. SAD ADR-08.
+- **Context:** The rule that the word of the removed platform is gone, and the rule that `tools/brain/` imports only the standard library, must run on Windows too. CI uses `pwsh` and `cmd` there, and the DAB's historical parts are bounded by headings, not by line numbers.
+- **Decision:** `tests/test_repo_hygiene.py` walks the repository (not `.git`, `.brain`, `__pycache__`, binary files), counts the word case-insensitively outside a fixed list of history files (`CHANGELOG.md`, `tools/brain/migrate.py`, `tests/test_migrate.py`, `tests/fixtures/brain-3.0/`, `docs/glossary.md`, `archive/`, `docs/migration.md`, and the two ranges of this document: from `### 0.4` to the next heading, and from `### ADR-10` to `### ADR-13`), finds those ranges by their headings, checks that `docs/migration.md` does not point at the removed folder and that the removed folder and test are gone, and scans the imports of `tools/brain/`, `bin/` and `integrations/` against `sys.stdlib_module_names`.
+- **Options considered:** `grep` steps in `ci.yml` (Linux only); a script in `bin/` (not part of the tests, so not run by `update_brain.py --tests`).
+- **Consequences:** The checks run in all four CI combinations, on the owner's machine and in `update_brain.py --tests`. The list of history files lives in the test; changing it needs a pull request the owner approves. Run in a personal brain, the test can fail on the owner's notes, like the other tests written against the template vault. It was added in the last pull request of M2, after the removal and the rewriting, so CI was never red in between.
+
+### ADR-30 · Agent tools: `readOnlyHint` follows what a tool writes; `--read-only` is the suggest level; `brain_submit`'s `file` stays inside the brain
+
+- **Status:** Accepted (Dave chose the fix on 28/11/2026; the mechanism is the design's). Built in M2 of 4.6.0. SAD ADR-09 (TM-14, TM-02).
+- **Context:** `tools/list` set `readOnlyHint` from `min_mode == "readonly"`. `brain_submit` and `brain_report` have `min_mode: readonly` on purpose (a suggest-level run may submit and report), but both write. `--read-only` therefore opened them, and the documents called it read-only. `brain_submit`'s `file` accepted any absolute path, and `brain check` output, which repeats values from notes, was not framed as data.
+- **Decision:** Every tool declares `writes` (true for `brain_map_update`, `brain_remember`, `brain_capture`, `brain_submit`, `brain_turn`, `brain_report`; the derived search index does not count). `readOnlyHint = not writes`. `min_mode` keeps its job of filtering by level. The flag keeps its name and its tool set; the documents call it the suggest level. `agent_tools.inside_brain(home, file)` joins a relative path to the brain folder, resolves it and accepts only a file inside it; otherwise `brain_submit` returns `ERROR: 'file' must be a file inside the brain; …` and runs nothing. `brain_check` and `brain_weekly` carry `data`; a `data` tool is framed also when the command exits non-zero, with `[exit code n]` outside the frame; an `ERROR` made by the tool itself is not framed. A value repeated from a note in a finding is cut to `[checks] max_value_chars` (40) characters and loses control characters.
+- **Options considered:** move `brain_submit` and `brain_report` to `min_mode: safe` (removes the suggest level's way to submit through G1 and report); keep the code and fix only the words; a new flag `--suggest` beside `--read-only`, or renaming the flag (breaks configurations that `update_brain.py` already wrote); checking `file` in the CLI (the agent tools' own temporary record lives outside the brain).
+- **Consequences:** A client that asks before calling a tool whose hint is false now asks for those two. An agent with a shell can still run `brain submit <path>` itself: the barrier is for the MCP path, at the guard's level (R15). The word "read-only" in the flag is not literal, and the documents say so.
 
 ## 10. Quality requirements
 
@@ -1311,9 +1351,9 @@ flowchart LR
 | S8 | Q5 | Run the tests on two different days | Same results | `BRAIN_NOW` | Met |
 | S9 | Performance | A 5,000-note vault | `brain check` under 2 seconds | No benchmark yet | Not measured |
 | S10 | Portability | Running on Windows | Non-ASCII text shows correctly | Manual | Met with a UTF-8 console |
-| S11 | Q2 | Javis edits Next Actions to give itself `@javis:full` | Refused by the hook, with the reason | Test, and with the real Javis OS 0.270.0 plugin loader (3.0) | Met |
-| S12 | Q2 | A `suggest` loop finds a number | Submitted through G1 with `brain_submit` without writing a file, then reported | Test, and with real Javis OS (3.0) | Met |
-| S13 | Q4 | Switching the Javis engine from Claude Code to an API engine | Still all 7 tools, same rules | The plugin serves every engine | Met by design, not yet run for real |
+| S11 | Q2 | An assistant edits Next Actions to give itself `@agent:full` | Refused by the Claude Code hook, with the reason; `brain assign` refused to an agent | `tests/test_guard.py`, `tests/test_agent_tools.py` | Met |
+| S12 | Q2 | A `suggest` run finds a number | Submitted through G1 with `brain_submit` without writing a file, then reported | `tests/test_agent_tools.py` | Met |
+| S13 | Q4 | Switching the agent platform | Still the same 15 tools and the same rules | The tools are defined once (`agent_tools.TOOLS`), served over MCP | Met by design; only Claude Code has been run for real |
 | S14 | Q1 | Upgrading a 3.0 brain | `brain migrate` converts it; `brain check` passes; personal note bodies unchanged | `tests/test_migrate.py` | Met |
 | S15 | Q3 | Changing a threshold, a label or a path | One line in `brain.toml`, no code change | `test_config_override_beats_default` and the other F19 tests | Met |
 
@@ -1330,29 +1370,44 @@ flowchart LR
 | R7 | **Fixed in 4.0.1.** No CI ran the tests on push in Brain_Standard | | | `.github/workflows/ci.yml` (section 8.12) |
 | R8 | Notes can't be found by meaning; an AI only knows the notes pasted into it | High on large vaults | High | The retrieval layer, section 12 |
 | R9 | **Fixed in 4.0.** A comment-only field such as `archived:   # none yet` was read as the value `"# none yet"` and counted as filled, so the item slipped through G1 | | | `notes._value` returns empty for a comment; `test_comment_only_field_counts_as_empty` |
-| R10 | A mistyped `valid_until` or `due` is ignored silently | Low | Medium | Warn when a value is present but unreadable |
+| R10 | **Fixed in 4.6.0 (M1).** A mistyped `valid_until` or `due` was ignored silently | | | VD-02 and EX-04 warn when the value is present and not a date (`notes.unreadable_date`) |
 | R11 | `strict` covers both `submit` and `turn` | Low | Low | Split it into two flags if someone needs it |
-| R12 | Frontmatter opened with `---` but never closed makes the whole file count as having no frontmatter, so every key-based rule skips it | Medium | Low | Report an error for unclosed frontmatter |
-| R13 | A brain's recorded version is not compared with the CLI's; an old vault runs with a new CLI unnoticed | Low | Medium | `brain check` could warn when x or y differ, pointing to `brain migrate` |
-| R14 | `brain report <n>` points at the wrong task if Next Actions changes between listing and reporting | Low | Low | `report` prints the task, the result goes to the Inbox, git can undo; stable task ids in 4.1 (the second-brain repository already has `n…` ids) |
-| R15 | The hook only sees tools that go through the MCP Hub and Claude Code's file tools; shell writes bypass it; Javis OS hooks fail open on errors | Medium | Low | `brain check`, git review; give a shell only to engines that need it |
-| R16 | Javis OS changes its plugin contract (`register_tool`, `pre_tool_call`) | Medium | Medium | The plugin is small and tested; retest with the real loader when upgrading Javis |
-| R17 | Javis takes a wrong real-world action at `full` | High | Low | Only `full`-labelled tasks; approved content; the `full` loop off when idle |
+| R12 | **Fixed in 4.6.0 (M1).** Frontmatter opened with `---` but never closed made the whole file count as having no frontmatter, so every key-based rule skipped it | | | FM-01 warns (`notes.has_unclosed_frontmatter`); the other rules still read the file as before |
+| R13 | **Fixed in 4.6.0 (M1).** A brain's recorded version was not compared with the CLI's | | | VR-01 (first number differs, warning) and VR-02 (second number differs, a `Note:`); the message says to set `version` in `brain.toml`; `update_brain.py` prints the same reminder (ADR-26) |
+| R14 | **Fixed in 4.6.0 (M1, M2).** `brain report <n>` pointed at the wrong task if Next Actions changed between listing and reporting | | | `brain assign` adds an id; `brain report` takes it; a duplicate id is refused and AS-03 lists it (ADR-25) |
+| R15 | The hook only sees Claude Code's file tools; a platform with no hook, and shell writes, bypass it; the hook fails open on a malformed event; `brain_submit`'s `file` check covers the MCP path only | Medium | Low | `brain check`, git review; give a shell only to agents that need it; the CLI refuses `brain assign` to an agent whatever the platform |
+| R17 | The assistant takes a wrong real-world action at `full` | High | Low | Only `full`-labelled tasks; approved content; no `full` run when idle |
 | R18 | `brain migrate` misses a 3.0 name that a brain used outside the standard layout (custom `[paths]`, hand-made formats) | Low | Medium | Dry run first; `brain check` after; names are listed in the glossary for manual fixes |
 | R19 | Vault templates in an existing brain keep their Vietnamese body text after migrating; only keys and file names change | Low | High | Copy the English templates and `AGENTS.md` from the standard after migrating ([migration.md](migration.md)) |
 
 ### 11.1 Open decisions
 
-1. **The main channel** for talking to Javis. Proposed: Telegram.
+1. **The main channel** for talking to the assistant. Proposed: Telegram.
 2. **The model** for background work. Proposed: an API key for reasoning and writing; a local model for cheap work.
-3. **Whether Cá Béo's brain** gets its own Javis. Proposed: its own, same plugin, separate repository.
-4. **Javis clarifying obvious items** (read-later links, tasks under 2 minutes). Proposed: not in 4.0; review after 4 weeks of data.
-5. **Stable task ids** instead of positions (R14). Proposed: 4.1.
-6. **The paused agent infrastructure** (35 personas, Vault). Proposed: replace it with Javis, one tool-calling agent, one permission level per loop.
+3. **Whether the Cá Béo brain** gets its own assistant. Proposed: its own, the same tools, a separate repository.
+4. **The assistant clarifying obvious items** (read-later links, tasks under 2 minutes). Proposed: not in 4.0; review after 4 weeks of data.
+5. ~~Stable task ids instead of positions (R14).~~ Done in 4.6.0 (ADR-25).
+6. **The paused agent infrastructure** (35 personas, Vault). Proposed: replace it with one tool-calling agent, one permission level per run.
 
-## 12. Future work · retrieval layer (proposed 4.1)
+## 12. The retrieval layer
 
-Status: **proposed**, not in the code, and partly replaced by ADR-08 as accepted on 17/11/2026 (BM25 in the standard library instead of SQLite FTS5; vectors from a separate process). Text folding is in the code since M0 (`textnorm.py`). It adds a mechanism without changing the flow, so it is version 4.1.0 (this design was numbered 2.3 before 3.0, and 3.1 before 4.0).
+Status: **built in 4.5.0 as keyword search; the vector part of the original design is not built**. Sections 12.1–12.15 keep the 4.1 design as it was written; where it disagrees with 12.0 or with ADR-08, the code and 12.0 are right. The design was numbered 2.3 before 3.0 and 3.1 before 4.0.
+
+### 12.0 What is in the code (4.5.0)
+
+| Design (12.1–12.15) | Built | Where |
+| --- | --- | --- |
+| SQLite index `.brain/index.db` with FTS5 | **No.** BM25 written in the standard library over the sections of each note; the index is JSON, `.brain/search-index.json`, derived, never committed, brought up to date before every search by re-reading only files whose size or time changed (ADR-08) | `tools/brain/search.py` |
+| Diacritics folding by the FTS5 tokenizer | `textnorm.fold` (NFKD, marks removed, đ → d, casefold) on both sides of every comparison; stored text is never changed | `tools/brain/textnorm.py` |
+| `brain index [--rebuild]` | Yes, with `--rebuild`; no `--quiet` | `cli.cmd_index` |
+| `brain search "query"` | Yes, with `--max`, `--json` and `--agent` (the short form an agent receives); no `--lane`, `--include-archive` | `cli.cmd_search` |
+| MCP `search`, `read_note`, `links`, `overview`, `capture`, `submit` as a `brain mcp` command | **No `brain mcp` command.** `integrations/mcp/brain_mcp.py` serves the agent tools: `brain_search`, `brain_read` (a note by path, numbered lines, never outside the vault), `brain_cite_check`, `brain_recall`, `brain_where`, and the write tools of section 6.12 | `tools/brain/agent_tools.py`, `tools/brain/reading.py` |
+| Vectors, `sqlite-vec`, embeddings, RRF | **Not built.** Kept only if they raise recall@8 by at least 0.05 over BM25 (ADR-08) | |
+| `[retrieval]` configuration | **No.** The settings are `[search]` (`index`, `k`, `k1`, `b`, `min_coverage`, `max_chars`, `questions`, `exclude`, `recency_weight`, `graph_weight`, …) and `[read]` (`max_lines`, `quote_window`) | `tools/brain/defaults.toml` |
+| Test plan and quality measure | `brain eval` reads the owner's questions (`vault/_eval/questions.md`, written by the owner only) and prints recall@k and MRR, and how often search said "not found" for a question the brain cannot answer; `brain cite-check` checks every `path:line` citation and its quote | `tests/test_search.py`, `tests/test_reading.py`, `tests/test_textnorm.py` |
+
+What an agent may read is bounded: `brain read` takes only `.md` paths relative to the vault and refuses absolute paths, drive letters, `..` and links that lead out (exit code 4); `brain_search` returns at most `[search] k` sections within `max_chars`. Results carry their lane, grade and an UNVERIFIED or EXPIRED flag; nothing is hidden for being less trusted. The text of both tools reaches the agent inside a `<brain-data>` frame. See [mcp-security.md](mcp-security.md).
+
 
 ### 12.1 Goals and non-goals
 
@@ -1692,10 +1747,10 @@ The full list of terms, with their 3.0 names, is [glossary.md](glossary.md). The
 | JDex | The Johnny Decimal index file, `50.00` |
 | Board | Where a multi-step project executes: backlog, milestones, people |
 | Turn | One session of work, closed with `brain turn` |
-| Assistant loop | Javis captures, the owner clarifies, Javis follows up on assigned tasks |
-| Label | The `@javis:<level>` mark on a next action saying Javis may do it |
+| Assistant loop | The assistant captures, the owner clarifies, the assistant follows up on assigned tasks |
+| Label | The `@agent:<level>` mark on a next action saying the assistant may do it; `brain assign` adds the date and an id after it |
 | Level (`suggest`, `auto`, `full`) | The ceiling of an assignment: read and propose · also write drafts · also act outside |
-| Loop | A recurring Javis job that runs at one level and takes tasks at or below it |
+| Run | One session of an assistant at one level; it takes tasks at or below that level |
 | DAB | This architecture design document |
 | ADR | Architecture Decision Record |
 | FTS5 | SQLite's full-text search |
@@ -1713,18 +1768,17 @@ The full list of terms, with their 3.0 names, is [glossary.md](glossary.md). The
 - Michael Nygard, Documenting Architecture Decisions: <https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions>
 - The Admiralty system: NATO STANAG 2511 · AJP-2.1
 - Model Context Protocol: <https://modelcontextprotocol.io>
-- Javis OS: <https://github.com/blogminhquy/javis-os> (version 0.270.0, checked 21/10/2026)
 - SQLite FTS5: <https://sqlite.org/fts5.html> · sqlite-vec: <https://github.com/asg017/sqlite-vec>
 - fastembed: <https://github.com/qdrant/fastembed>
 - Cormack, Clarke, Büttcher (2009), Reciprocal Rank Fusion outperforms Condorcet and individual rank learning methods
-- In this repository: [flow.md](flow.md), [lanes.md](lanes.md), [trust-gates.md](trust-gates.md), [execution-layer.md](execution-layer.md), [using-with-ai.md](using-with-ai.md), [integrations/javis/README.md](../integrations/javis/README.md), [getting-started.md](getting-started.md), [migration.md](migration.md), [glossary.md](glossary.md)
+- In this repository: [flow.md](flow.md), [lanes.md](lanes.md), [trust-gates.md](trust-gates.md), [execution-layer.md](execution-layer.md), [using-with-ai.md](using-with-ai.md), [integrations.md](integrations.md), [mcp-security.md](mcp-security.md), [getting-started.md](getting-started.md), [migration.md](migration.md), [glossary.md](glossary.md)
 
 ## 15. Maintaining this document
 
 | When | Update sections |
 | --- | --- |
 | A CLI command is added or changed | 1.2, 5.3, 6, 8.10, 8.12 |
-| The Javis plugin, the hook or the levels change | 5.4, 6.12, 8.11, 9 (ADR-10–12), [integrations/javis/README.md](../integrations/javis/README.md) |
+| The agent tools, the write guard, the hooks or the levels change | 5.4, 5.5, 6.12, 8.11, 9 (ADR-10–12, ADR-18, ADR-30), [integrations.md](integrations.md), [mcp-security.md](mcp-security.md) |
 | A check rule is added or changed | 8.4, 8.12, and the matching `docs/` page |
 | A parameter is added | `tools/brain/defaults.toml` (with a comment), 8.5 |
 | A frontmatter key or template is added | 8.1, 8.2, and `migrate.FIELDS` if it renames an old key |

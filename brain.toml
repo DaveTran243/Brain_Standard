@@ -14,5 +14,5 @@ vault = "vault"
 # strict = false
 #
 # [assistant]
-# name = "Javis"
+# name = "Hermes"
 # stale_after_days = 5

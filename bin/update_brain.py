@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Update a personal brain from the Brain_Standard repository, check it, and connect it to MCP clients, in one run.
 
-    python bin/update_brain.py --brain D:/Brain_dave/Coding/second-brain [--commit] [--tests] [--mcp claude-desktop,claude-code]
+    python bin/update_brain.py --brain ~/my-brain [--commit] [--tests] [--mcp claude-desktop,claude-code]
 
 What it does, in order, and what it never touches:
 
@@ -15,8 +15,14 @@ What it does, in order, and what it never touches:
   4. Verify: the CLI prints the new version; with --tests the standard's tests run on this machine (in a
      temporary copy of the standard), and if they fail every replaced path is rolled back to what you had. Then brain check, brain index, and brain eval when you have questions.
   5. MCP (--mcp): register the brain's server with Claude Desktop (its config file, backed up first) and/or Claude
-     Code (claude mcp add, user scope). Read-only unless --mcp-write (docs/mcp-security.md).
+     Code (claude mcp add, user scope). At the suggest level (the server's --read-only flag, which keeps its old
+     name) unless --mcp-write: the read tools, plus brain_submit and brain_report, which write to the Inbox and
+     Next Actions (docs/mcp-security.md).
   6. --commit: one commit with the replaced paths. Without it the changes wait for you in git status.
+
+Every run that does not fail ends by printing two reminders and changing nothing: the files the standard once had and
+has since deleted, which your brain still holds (DAB ADR-26), and the version line of brain.toml when it differs from
+the new version. The script never deletes a file and never edits brain.toml, with or without --commit.
 
 --dry-run prints the plan and changes nothing. Exit codes: 0 done or already current, 1 a check failed (and was rolled
 back where it could be), 2 wrong input or preflight failed. Standard library only.
@@ -131,6 +137,66 @@ def replace(brain: Path) -> list[str]:
             f.write(("\n" if lines and lines[-1] else "") + "# derived search index (brain search)\n.brain/\n")
         done.append(".gitignore")
     return done
+
+
+def standard_removed(brain: Path) -> list[str]:
+    """Files this brain tracks in the standard's paths that the standard once deleted and no longer has (ADR-26).
+    A file of the owner's own is never listed: it must appear in the standard's history of deletions."""
+    ref = f"{REMOTE}/{BRANCH}"
+    quiet = ("-c", "core.quotepath=off")
+    mine = set(git(brain, *quiet, "ls-files", "--", *PATHS, check=False).splitlines())
+    gone = set(git(brain, *quiet, "log", "--diff-filter=D", "--no-renames", "--name-only", "--format=", ref, "--",
+                   *PATHS, check=False).splitlines())
+    now = set(git(brain, *quiet, "ls-tree", "-r", "--name-only", ref, "--", *PATHS, check=False).splitlines())
+    return sorted(f for f in mine & gone if f and f not in now)
+
+
+def group_stale(brain: Path, stale: list[str]) -> list[str]:
+    """One line per top-most folder whose tracked files are all stale ('integrations/oldplatform/ (3 files)'), else per file."""
+    tracked = git(brain, "-c", "core.quotepath=off", "ls-files", "--", *PATHS, check=False).splitlines()
+    left = set(stale)
+    out = []
+    for f in stale:
+        if f not in left:
+            continue
+        parts = f.split("/")
+        chosen = f
+        for depth in range(2, len(parts)):                       # never the top-level path itself
+            folder = "/".join(parts[:depth]) + "/"
+            if all(x in stale for x in tracked if x.startswith(folder)):
+                chosen = folder
+                break
+        if chosen == f:
+            out.append(f)
+            left.discard(f)
+        else:
+            members = [x for x in stale if x.startswith(chosen)]
+            out.append(f"{chosen} ({len(members)} file{'s' if len(members) != 1 else ''})")
+            left -= set(members)
+    return out
+
+
+def version_note(brain: Path, new: str) -> str | None:
+    """A reminder when brain.toml records a version other than the one just installed; None when it agrees, is missing or
+    cannot be read. This script never edits brain.toml."""
+    toml = brain / "brain.toml"
+    have = version_of(toml.read_text(encoding="utf-8")) if toml.is_file() else "unknown"
+    if "unknown" in (have, new) or have == new:
+        return None
+    return (f'brain.toml still records version {have}; set version = "{new}" under [brain] after brain check. '
+            "This script never edits brain.toml.")
+
+
+def remind(brain: Path, new: str) -> None:
+    """The two reminders of ADR-26. They only print."""
+    stale = standard_removed(brain)
+    if stale:
+        say("Files the standard removed, which this brain still has (kept; delete them yourself if nothing uses them):")
+        for line in group_stale(brain, stale):
+            say(f"  {line}")
+    note = version_note(brain, new)
+    if note:
+        say(note)
 
 
 def agents(brain: Path, update: bool) -> str:
@@ -287,6 +353,7 @@ def run(a) -> int:
             say("Dry run: would replace " + ", ".join(PATHS) + "; nothing changed.")
         for c in a.mcp:
             say("  " + (mcp_desktop(brain, a.mcp_write, True) if c == "claude-desktop" else mcp_code(brain, a.mcp_write, True)))
+        remind(brain, new)
         return 0
     status = 0
     if not current:
@@ -318,6 +385,7 @@ def run(a) -> int:
         status = 0
     for c in a.mcp:
         say("  " + (mcp_desktop(brain, a.mcp_write, False) if c == "claude-desktop" else mcp_code(brain, a.mcp_write, False)))
+    remind(brain, new)
     say("Done.")
     return status
 
@@ -331,7 +399,7 @@ def parse(argv=None):
     ap.add_argument("--tests", action="store_true", help="run the standard's tests; roll back if they fail")
     ap.add_argument("--update-agents", action="store_true", help=f"also replace {AGENTS}")
     ap.add_argument("--mcp", default="", help="claude-desktop, claude-code or both, comma-separated")
-    ap.add_argument("--mcp-write", action="store_true", help="register the full server, not --read-only")
+    ap.add_argument("--mcp-write", action="store_true", help="register the full server, not the suggest level (--read-only)")
     ap.add_argument("--force", action="store_true", help="update even when current or when those paths have changes")
     ap.add_argument("--dry-run", action="store_true", help="show the plan, change nothing")
     a = ap.parse_args(argv)

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The brain as an MCP server (stdio), for every agent platform that speaks the Model Context Protocol.
 
-Claude Desktop and Claude Code, Codex, Gemini CLI, Cursor, Windsurf, Kiro, Cline, Goose, OpenClaw, Hermes Agent,
-Javis OS's MCP hub and others start this script as a subprocess and call its tools. The tools are the brain's shared
+Claude Desktop and Claude Code, Codex, Gemini CLI, Cursor, Windsurf, Kiro, Cline, Goose, OpenClaw, Hermes Agent
+and others start this script as a subprocess and call its tools. The tools are the brain's shared
 agent tools (tools/brain/agent_tools.py): recall from the knowledge graph, remember a turn, capture the owner's words,
 submit facts through G1, take and report assigned work. Every call runs the brain CLI with BRAIN_ACTOR=agent, so the
 rules are the same as everywhere else; there is no tool to assign work.
@@ -10,8 +10,9 @@ rules are the same as everywhere else; there is no tool to assign work.
     python integrations/mcp/brain_mcp.py [--root <brain>] [--read-only]
 
 --root      the brain folder holding brain.toml (default: BRAIN_ROOT, else the repository this script lives in)
---read-only list only the tools a level-suggest run may use (recall, submit, check, suggest, weekly, assigned,
-            report)
+--read-only the suggest level: only the tools a level-suggest run may use. Despite the name it is not read-only: it
+            lists the read tools plus brain_submit and brain_report, which write to the Inbox, inbox_agent and Next
+            Actions. A tool's readOnlyHint says whether that tool writes (agent_tools.TOOLS "writes")
 
 Newline-delimited JSON-RPC 2.0 on stdin/stdout, as the MCP stdio transport specifies. Standard library only.
 Logs go to stderr; stdout carries protocol messages only.
@@ -70,7 +71,7 @@ class Server:
             return {}
         if method == "tools/list":
             return {"tools": [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
-                               "annotations": {"readOnlyHint": t["min_mode"] == "readonly"}} for t in self.tools]}
+                               "annotations": {"readOnlyHint": not t["writes"]}} for t in self.tools]}
         if method == "tools/call":
             name = params.get("name")
             if name not in {t["name"] for t in self.tools}:
@@ -102,7 +103,9 @@ class Server:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="The brain as an MCP server (stdio).")
     p.add_argument("--root", help="the brain folder holding brain.toml (default: BRAIN_ROOT, else this repository)")
-    p.add_argument("--read-only", action="store_true", help="only the tools a level-suggest run may use")
+    p.add_argument("--read-only", action="store_true",
+                   help="the suggest level (the flag keeps its old name): the read tools plus brain_submit and brain_report, "
+                        "which write to the Inbox and Next Actions")
     a = p.parse_args(argv)
     if a.root:
         os.environ["BRAIN_ROOT"] = str(Path(a.root).resolve())
@@ -116,7 +119,7 @@ def main(argv=None) -> int:
         except (AttributeError, ValueError):
             pass
     root, home = found
-    print(f"brain_mcp: serving {home}" + (" (read-only)" if a.read_only else ""), file=sys.stderr)
+    print(f"brain_mcp: serving {home}" + (" (suggest level)" if a.read_only else ""), file=sys.stderr)
     Server(root, home, a.read_only).serve()
     return 0
 

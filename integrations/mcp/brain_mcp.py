@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The brain as an MCP server (stdio), for every agent platform that speaks the Model Context Protocol.
 
-Claude Desktop and Claude Code, Codex, Gemini CLI, Cursor, Windsurf, Kiro, Cline, Goose, OpenClaw, Hermes Agent,
-Javis OS's MCP hub and others start this script as a subprocess and call its tools. The tools are the brain's shared
+Claude Desktop and Claude Code, Codex, Gemini CLI, Cursor, Windsurf, Kiro, Cline, Goose, OpenClaw, Hermes Agent
+and others start this script as a subprocess and call its tools. The tools are the brain's shared
 agent tools (tools/brain/agent_tools.py): recall from the knowledge graph, remember a turn, capture the owner's words,
 submit facts through G1, take and report assigned work. Every call runs the brain CLI with BRAIN_ACTOR=agent, so the
 rules are the same as everywhere else; there is no tool to assign work.

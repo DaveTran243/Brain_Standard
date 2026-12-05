@@ -2,8 +2,7 @@
 
 Each tool maps to one `brain` command, run in a separate process with BRAIN_ACTOR=agent, so the CLI applies the same
 rules to every platform: an agent cannot assign itself work, and a fact it brings in must pass gate G1. The MCP server
-(integrations/mcp), the Javis OS plugin (integrations/javis) and any future adapter only translate these definitions
-into their platform's format.
+(integrations/mcp) and any future adapter only translate these definitions into their platform's format.
 
 min_mode follows the assistant levels: "readonly" tools may run at level suggest (their only write is the CLI's own,
 after its checks); "safe" tools write to the brain and need level auto or above.

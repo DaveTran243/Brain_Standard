@@ -231,6 +231,94 @@ class ReportTest(IdCase):
         self.assertEqual(assistant.plain_text(self.brain(), text), "Call the accountant")
 
 
+class DuplicateAndDashIdTest(IdCase):
+    """TM-06 (report refuses when two open tasks share an id) and BUG-01 (an id that starts with -)."""
+
+    def two_with_same_id(self):
+        self.add("- [ ] First twin · @agent:auto · assigned 2026-10-20 · id:tsame\n"
+                 "- [ ] Second twin · @agent:suggest · assigned 2026-10-20 · id:tsame\n")
+
+    def test_report_duplicate_id_exit_2(self):
+        self.two_with_same_id()
+        before = (self.read(NA), self.read("00-Inbox/Inbox.md"))
+        code, out = self.run_brain("report", "tsame", "done")
+        self.assertEqual(code, 2)
+        self.assertIn("2 open next actions carry id tsame", out)
+        self.assertRegex(out, r"\(lines \d+, \d+\)")
+        self.assertEqual((self.read(NA), self.read("00-Inbox/Inbox.md")), before)   # nothing was written
+
+    def test_report_duplicate_id_refused_at_any_level(self):
+        self.two_with_same_id()
+        code, _ = self.run_brain("report", "tsame", "done", "--level", "suggest")   # only one is at that level
+        self.assertEqual(code, 2)
+
+    def test_report_duplicate_id_counts_an_unassigned_line(self):
+        self.add("- [ ] Assigned · @agent:auto · assigned 2026-10-20 · id:tdup\n- [ ] Plain copy · id:tdup\n")
+        self.assertEqual(self.run_brain("report", "tdup", "x")[0], 2)
+
+    def test_report_done_twin_is_not_a_duplicate(self):
+        self.add("- [x] Finished · @agent:auto · assigned 2026-10-19 · id:tdup · done 2026-10-19\n"
+                 "- [ ] Open · @agent:auto · assigned 2026-10-20 · id:tdup\n")
+        code, out = self.run_brain("report", "tdup", "ok")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Done: Open.", out)
+
+    def test_report_by_position_still_works_with_duplicates(self):
+        self.two_with_same_id()
+        self.assertEqual(self.run_brain("report", "1", "ok")[0], 0)
+
+    def test_duplicate_over_mcp_tool_is_an_error(self):
+        import shutil
+        from test_brain import REPO
+        shutil.copytree(REPO / "tools", self.tmp / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        self.two_with_same_id()
+        out = agent_tools.call(self.tmp, "brain_report", {"id": "tsame", "result": "x"}, self.tmp)
+        self.assertTrue(out.startswith("[exit code 2]"), out)
+        self.assertIn("carry id tsame", out)
+        self.assertNotIn("[x] First twin", self.read(NA))
+
+    def dash_task(self):
+        self.add("- [ ] Dash task · @agent:suggest · assigned 2026-10-20 · id:-abc\n")
+
+    def test_report_id_after_double_dash(self):
+        self.dash_task()
+        code, out = self.run_brain("report", "--", "-abc", "all done")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Done: Dash task.", out)
+        self.assertIn("id:-abc · done 2026-10-20", self.read(NA))
+
+    def test_report_id_by_option(self):
+        self.dash_task()
+        code, out = self.run_brain("report", "--id=-abc", "all", "done")
+        self.assertEqual(code, 0, out)
+        self.assertIn('Result "Dash task": all done', self.read("00-Inbox/Inbox.md"))
+
+    def test_report_id_option_with_one_word_result(self):
+        self.add("- [ ] Plain id task · @agent:suggest · assigned 2026-10-20 · id:tabcd\n")
+        code, out = self.run_brain("report", "--id", "tabcd", "done")
+        self.assertEqual(code, 0, out)
+
+    def test_report_without_a_reference_is_an_error(self):
+        code, out = self.run_brain("report", "--level", "suggest", "--id=", "x")
+        self.assertEqual(code, 2)
+
+    def test_assigned_lists_the_dash_id_and_it_is_a_valid_id(self):
+        self.dash_task()
+        self.assertEqual([a.id for a in assistant.assignments(self.brain()) if "Dash" in a.text], ["-abc"])
+        self.assertNotIn("AS-03", self.run_brain("check")[1])
+
+    def test_agent_tool_keeps_a_dash_id_an_id(self):
+        self.assertEqual(agent_tools._report({"id": "-abc", "result": "ok"}), ["report", "--id=-abc", "ok"])
+
+    def test_dash_id_over_the_tool(self):
+        import shutil
+        from test_brain import REPO
+        shutil.copytree(REPO / "tools", self.tmp / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        self.dash_task()
+        out = agent_tools.call(self.tmp, "brain_report", {"id": "-abc", "result": "ok"}, self.tmp)
+        self.assertIn("Done: Dash task.", out)
+
+
 class As03Test(IdCase):
     def warned(self) -> list[str]:
         return [w for w in checks.check(self.brain())[1] if w.startswith("AS-03")]

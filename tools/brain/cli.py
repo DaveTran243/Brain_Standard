@@ -109,7 +109,14 @@ def cmd_assigned(brain: Brain, a) -> int:
 
 def cmd_report(brain: Brain, a) -> int:
     check_level(brain, a.level)
-    task = assistant.report(brain, a.number, " ".join(a.result), a.level)
+    ref, words = a.number, list(a.result)
+    if a.id:   # --id=<id> takes an id that argparse would read as an option, e.g. one that starts with "-"
+        if ref:
+            words.insert(0, ref)
+        ref = a.id
+    elif not ref:
+        raise BrainError("Give the task's position or id: brain report <n or id> \"result\", or brain report --id=<id> \"result\".")
+    task = assistant.report(brain, ref, " ".join(words), a.level)
     print(f"Done: {task}. The result is in the Inbox for clarifying.")
     return 0
 
@@ -378,8 +385,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_assigned)
 
     p = sub.add_parser("report", help=f"{name} reports an assigned task done; the result goes to the Inbox")
-    p.add_argument("number", help="position in brain assigned, or the task's id")
+    p.add_argument("number", nargs="?", help="position in brain assigned, or the task's id (an id starting with - needs "
+                   "'--' before it, or --id=<id>)")
     p.add_argument("result", nargs="+")
+    p.add_argument("--id", help="the task's id, instead of the position; write --id=<id> when it starts with -")
     p.add_argument("--level", help=f"{levels}: the same --level used with brain assigned")
     p.set_defaults(fn=cmd_report)
 

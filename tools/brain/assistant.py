@@ -14,7 +14,7 @@ ASSIGNED_RE = re.compile(r"· assigned (\d{4}-\d{2}-\d{2})")
 DONE_RE = re.compile(r"· done (\d{4}-\d{2}-\d{2})")
 
 
-VALID_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
+VALID_ID_RE = re.compile(r"-?[A-Za-z][A-Za-z0-9-]*")   # an id the CLI makes starts with a letter; a hand-written one may start with "-"
 
 
 def id_re(brain: Brain) -> re.Pattern:
@@ -129,6 +129,20 @@ def assign(brain: Brain, match: str, level: str) -> str:
     return TASK_RE.match(lines[i]).group(3)
 
 
+def _open_lines_with_id(brain: Brain, ref: str) -> list[int]:
+    """Indexes of the open next actions that carry this id, at any level and whether or not they are assigned."""
+    p = brain.path("next_actions")
+    if not p.is_file():
+        return []
+    rx = id_re(brain)
+    out = []
+    for i, line in enumerate(notes.read(p).splitlines()):
+        m = TASK_RE.match(line)
+        if m and m.group(2) == " " and (im := rx.search(m.group(3))) and im.group(1) == ref:
+            out.append(i)
+    return out
+
+
 def report(brain: Brain, ref: int | str, result: str, max_level: str | None) -> str:
     """Mark one open assignment done and write the result to the Inbox. ref is its position in brain assigned (digits)
     or its id. Returns the task text."""
@@ -143,6 +157,11 @@ def report(brain: Brain, ref: int | str, result: str, max_level: str | None) -> 
             raise BrainError(f"No task number {number}. Run brain assigned to see the list.")
         a = open_[number - 1]
     else:
+        lines_with_id = _open_lines_with_id(brain, ref)
+        if len(lines_with_id) > 1:   # TM-06: never guess which of two tasks was meant; write nothing
+            raise BrainError(f"{len(lines_with_id)} open next actions carry id {ref} (lines "
+                             f"{', '.join(str(i + 1) for i in lines_with_id)}). Nothing was changed; "
+                             "make the ids different in Next Actions (brain check lists them as AS-03), then report again.")
         hits = [x for x in open_ if x.id and x.id == ref]
         if not hits:
             raise BrainError(f"No open task with id {ref} at this level. Run brain assigned to see the list.")

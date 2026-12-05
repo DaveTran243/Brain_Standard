@@ -99,10 +99,12 @@ def _turn(a):
 def _report(a):
     if (err := _need(a, "result")):
         return err
-    ref = _s(a, "id") or _s(a, "number")
-    if not ref:
+    if _s(a, "id"):
+        ref = f"--id={_s(a, 'id')}" if _s(a, "id").startswith("-") else _s(a, "id")   # --id= keeps a leading "-" an id
+        return ["report", ref, _s(a, "result")] + _level(a)
+    if not _s(a, "number"):
         return "ERROR: 'id' or 'number' required."
-    return ["report", ref, _s(a, "result")] + _level(a)
+    return ["report", _s(a, "number"), _s(a, "result")] + _level(a)
 
 
 def _where(a):

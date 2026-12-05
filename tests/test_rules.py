@@ -497,6 +497,45 @@ class FrameworkTest(RulesCase):
                 self.assertTrue(line.replace("·", "-").replace("–", "-").isascii(), line)
 
 
+class SilencedRulesTest(RulesCase):
+    """TM-01, the part left after M1: CK-01 also names a rule that is silenced without a switch being false."""
+
+    def test_an_empty_lane_list_is_named(self):
+        for key in ("frontmatter_lanes", "valid_until_lanes", "card_lanes"):
+            self.toml(f"[checks]\n{key} = []\n")
+            self.assertEqual(checks.hints(self.brain()), [
+                f"CK-01 · brain.toml: rules turned off in [checks]: {key} = []; brain check does not run them"], key)
+
+    def test_an_empty_jd_index_is_named(self):
+        self.toml('[drive]\njd_index = ""\n')
+        self.assertEqual(checks.hints(self.brain()), [
+            'CK-01 · brain.toml: rules turned off in [checks]: [drive] jd_index = ""; brain check does not run them'])
+
+    def test_everything_in_one_merged_line(self):
+        self.toml('[checks]\ng4_cards = false\ncard_lanes = []\nfrontmatter_lanes = []\n[drive]\njd_index = ""\n')
+        h = checks.hints(self.brain())
+        self.assertEqual(h, ["CK-01 · brain.toml: rules turned off in [checks]: g4_cards, card_lanes = [], "
+                             'frontmatter_lanes = [], [drive] jd_index = ""; brain check does not run them'])
+
+    def test_a_list_with_lanes_or_a_real_index_is_silent(self):
+        self.toml('[checks]\ncard_lanes = ["permanent"]\n[drive]\njd_index = "Code/50 System/50.00 Index (JDex).md"\n')
+        self.assertEqual(checks.hints(self.brain()), [])
+
+    def test_the_note_is_printed_by_brain_check_and_not_counted(self):
+        self.toml("[checks]\nvalid_until_lanes = []\n")
+        code, out = self.run_brain("check")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("Vault is clean.\n"), out)
+        self.assertIn("Note: CK-01 · brain.toml: rules turned off in [checks]: valid_until_lanes = []", out)
+        self.assertNotIn("Warnings", out)
+
+    def test_the_silenced_rule_really_is_silent(self):
+        self.note("literature", "bad", valid_until="2026-13-45", grade="B2", archived="x")
+        self.assertEqual(len(self.warned("VD-02")), 1)
+        self.toml("[checks]\nvalid_until_lanes = []\n")
+        self.assertEqual(self.warned("VD-02"), [])          # that is why the note must say so
+
+
 class ValueCutTest(RulesCase):
     """TM-02: a value taken from a note and repeated in a finding is cut to [checks] max_value_chars and loses its
     control characters."""

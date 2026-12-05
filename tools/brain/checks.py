@@ -296,7 +296,14 @@ def hints(brain: Brain) -> list[str]:
             _, have, cli = drift
             out.append(f'VR-02 · {CONFIG_FILE}: this brain records version {have}, the CLI is {cli}; '
                        f'set version = "{cli}" under [brain] in {CONFIG_FILE}')
-    off = [k for k, v in defaults()["checks"].items() if isinstance(v, bool) and not rule_on(brain, k)]
-    if off:                                                                      # CK-01: no switch of its own
+    # CK-01 lists what is turned off or silenced: a switch that is false, a list of lanes emptied so its rule reads no
+    # note, and an emptied [drive] jd_index so JD-01 and JD-02 find no index (TM-01). It has no switch of its own.
+    base = defaults()
+    off = [k for k, v in base["checks"].items() if isinstance(v, bool) and not rule_on(brain, k)]
+    off += [f"{k} = []" for k, v in base["checks"].items()
+            if isinstance(v, list) and v and brain.cfg["checks"].get(k) == []]
+    if base["drive"].get("jd_index") and brain.cfg["drive"].get("jd_index") == "":
+        off.append('[drive] jd_index = ""')
+    if off:
         out.append(f"CK-01 · {CONFIG_FILE}: rules turned off in [checks]: {', '.join(off)}; brain check does not run them")
     return out

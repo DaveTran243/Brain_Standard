@@ -1,5 +1,5 @@
 """The brain's shared agent tools (tools/brain/agent_tools.py): what every integration, the MCP server included, runs.
-Moved here from the Javis OS plugin test when that adapter was removed (FR-15).
+Moved here from the test of the removed single-platform plugin (FR-15).
 Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 

@@ -152,7 +152,7 @@ def standard_removed(brain: Path) -> list[str]:
 
 
 def group_stale(brain: Path, stale: list[str]) -> list[str]:
-    """One line per top-most folder whose tracked files are all stale ('integrations/javis/ (3 files)'), else per file."""
+    """One line per top-most folder whose tracked files are all stale ('integrations/oldplatform/ (3 files)'), else per file."""
     tracked = git(brain, "-c", "core.quotepath=off", "ls-files", "--", *PATHS, check=False).splitlines()
     left = set(stale)
     out = []

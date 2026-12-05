@@ -1,4 +1,4 @@
-# Getting started with Brain 4.0
+# Getting started with Brain_Standard
 
 This guide is for someone opening the repository for the first time. Read it and follow "Your first day", and you will have a working brain on your machine in about 30 minutes. Using it with AI is in section 8. Terms are defined in [glossary.md](glossary.md).
 
@@ -34,7 +34,7 @@ macOS, Linux:
 git clone https://github.com/DaveTran243/Brain_Standard.git my-brain
 cd my-brain
 rm -rf .git && git init -b main  # start your own history
-git add -A && git commit -m "Start a brain from Brain_Standard 4.0"
+git add -A && git commit -m "Start a brain from Brain_Standard"
 ```
 
 Windows (PowerShell):
@@ -43,7 +43,7 @@ Windows (PowerShell):
 git clone https://github.com/DaveTran243/Brain_Standard.git my-brain
 cd my-brain
 Remove-Item -Recurse -Force .git; git init -b main
-git add -A; git commit -m "Start a brain from Brain_Standard 4.0"
+git add -A; git commit -m "Start a brain from Brain_Standard"
 ```
 
 Create an empty private repository on GitHub, then connect and push:
@@ -233,15 +233,15 @@ A grade is one letter for how reliable the source is (A best, F not yet judged) 
 
 Your own words, spoken or typed, don't go through this gate.
 
-**Assigning tasks to the assistant (since 3.0).** After clarifying, label the next actions that an agent (Javis OS or any other platform) may do for you:
+**Assigning tasks to the assistant (since 3.0).** After clarifying, label the next actions that an agent (on any platform) may do for you:
 
 ```sh
 brain assign "accountant" auto    # finds exactly 1 open task containing "accountant", adds @agent:auto · assigned <today>
 brain assigned                    # lists assigned tasks
-brain report 1 "drafted in drafts/email.md"   # the agent reports done; the result goes to the Inbox
+brain report t3fa9 "drafted in drafts/email.md"   # the agent reports done by the id brain assigned shows (or by its number); the result goes to the Inbox
 ```
 
-`suggest` only reads and proposes, `auto` also writes drafts and code in the repository, `full` also acts outside. Agents never label tasks themselves. Details: [flow.md](flow.md#the-assistant-loop); setup with Javis OS: [integrations/javis/README.md](../integrations/javis/README.md).
+`suggest` only reads and proposes, `auto` also writes drafts and code in the repository, `full` also acts outside. Agents never label tasks themselves. Details: [flow.md](flow.md#the-assistant-loop); how each platform reaches the brain: [integrations.md](integrations.md).
 
 ## 9. Configuration in `brain.toml`
 
@@ -254,7 +254,7 @@ Every parameter has a default in `tools/brain/defaults.toml`. Your `brain.toml` 
 | `gates.required_fields` | 5 fields | You want different required fields in a source record |
 | `paths.*` | the standard layout | You rename or move folders |
 | `brain.vault` | `vault` | The vault lives in another folder |
-| `assistant.name`, `assistant.label` | `the assistant`, `@agent` | You want to call your assistant by name, for example `Javis`, `@javis` |
+| `assistant.name`, `assistant.label` | `the assistant`, `@agent` | You want to call your assistant by name, for example `Hermes`, `@hermes` |
 | `assistant.stale_after_days` | 7 | `brain check` warns about assigned tasks not done after this many days |
 | `turn.types` | task, idea, file, drop | You want other turn types |
 
@@ -292,19 +292,11 @@ On Windows, from your brain's folder:
 .\bin\update-brain.ps1 -RegisterTask -Day Sunday -At 20:00                  # every Sunday, log in .brain\update.log
 ```
 
-The first time, when your brain does not have the script yet, run it from a clone of the standard: `python D:\path\to\Brain_Standard\bin\update_brain.py --brain D:\path\to\your-brain --tests`. On macOS and Linux it is the same Python script: `python3 bin/update_brain.py --tests --commit`. MCP servers are registered read-only unless you pass `-McpWrite` (see [mcp-security.md](mcp-security.md)).
+The first time, when your brain does not have the script yet, run it from a clone of the standard: `python D:\path\to\Brain_Standard\bin\update_brain.py --brain D:\path\to\your-brain --tests`. On macOS and Linux it is the same Python script: `python3 bin/update_brain.py --tests --commit`. MCP servers are registered at the suggest level (the server's `--read-only` flag: the read tools, plus `brain_submit` and `brain_report`, which write to the Inbox and Next Actions) unless you pass `-McpWrite` (see [mcp-security.md](mcp-security.md)). After each run it prints two reminders and changes nothing: the files the standard has since deleted that your brain still holds, and the `version` line of your `brain.toml` when it differs (the script never edits `brain.toml`; set the line yourself once `brain check` passes).
 
-**By hand.** To pull the new `docs/`, `tools/` and `bin/` without touching your notes:
+**Not by hand.** Use `bin/update_brain.py` (or `bin\update-brain.ps1`) every time. Copying folders with `git checkout standard/main -- …` leaves out `integrations/`, does not add `.brain/` to `.gitignore`, runs no test and cannot undo itself. The script never touches `vault/` or `brain.toml`, because they hold your data and settings. Because defaults live in `tools/brain/defaults.toml`, new settings reach you with `tools/` and your `brain.toml` rarely needs changes.
 
-```sh
-git remote add standard https://github.com/DaveTran243/Brain_Standard.git   # first time only
-git fetch standard
-git checkout standard/main -- docs tools bin tests CHANGELOG.md
-```
-
-Don't pull `vault/` or `brain.toml` this way: they would overwrite your data and settings. Because defaults live in `tools/brain/defaults.toml`, new settings reach you with `tools/` and your `brain.toml` rarely needs changes.
-
-**Upgrading from 3.0 or earlier:** the 4.0 names are English. After pulling `tools/` and `bin/`, run `brain migrate --dry-run` to see what will change, then `brain migrate`, and copy `vault/AGENTS.md` to the root again. Details: [migration.md](migration.md).
+**Upgrading from 3.0 or earlier:** the 4.0 names are English. After updating, run `brain migrate --dry-run` to see what will change, then `brain migrate`, and copy `vault/AGENTS.md` to the root again. Details: [migration.md](migration.md).
 
 ## Further reading
 

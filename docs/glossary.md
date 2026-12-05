@@ -42,7 +42,7 @@ Brain_Standard 4.0 uses English for every name in the system: commands, configur
 
 | Term | Meaning | Up to 3.0 |
 | --- | --- | --- |
-| Assistant | An operator that runs on top of the brain, on any agent platform (Javis OS, OpenClaw, Hermes Agent, an MCP client). It captures into the Inbox and follows up on assigned tasks | Javis (the only platform until 4.0) |
+| Assistant | An operator that runs on top of the brain, on any agent platform (OpenClaw, Hermes Agent, Claude Code, any MCP client). It captures into the Inbox and follows up on assigned tasks | One platform's own name, until 4.0 (see the label and command rows) |
 | Capture (assistant) | The assistant writes your words, or a fact through G1, into the Inbox | Thu |
 | Assign | You mark a next action as one the assistant may do, at a given level | Giao |
 | Follow up | The assistant does an assigned task and reports the result | Làm tiếp |
@@ -75,7 +75,7 @@ Brain_Standard 4.0 uses English for every name in the system: commands, configur
 | `brain weekly [--save]` | Weekly Review metrics | `brain weekly [--ghi]` |
 | `brain assign "<match>" <level>` | Assign a next action to the assistant (you only) | `brain giao "…" <mức>` |
 | `brain assigned [--level L]` | List open assigned tasks | `brain javis [--muc M]` |
-| `brain report <n> "result" [--level L]` | Mark an assigned task done and send the result to the Inbox | `brain xong <số> "…" [--muc M]` |
+| `brain report <id or n> "result" [--level L]` · `brain report --id=<id> "result"` | Mark an assigned task done and send the result to the Inbox. An id stays right when Next Actions changes; an id that starts with `-` needs `--id=` or `--`; two open tasks with the same id make it refuse | `brain xong <số> "…" [--muc M]` |
 | `brain migrate [--dry-run]` | Convert a 3.0 brain to 4.0 names | (new) |
 
 Turn types: `task` (produced a task), `idea` (produced an idea or note), `file` (produced a file or code), `drop` (nothing kept). Up to 3.0: `viec`, `y`, `file`, `xoa`.
@@ -108,7 +108,10 @@ Capture channels: `hand` (typed or written, was `tay`), `voice` (was `noi`), `te
 | `[execution]` `warn_milestone_without_board`, `warn_project_without_task` | `[thuc_thi]` `canh_bao_milestone_khong_board`, `canh_bao_project_khong_viec` |
 | `[johnny_decimal]` `area`, `max_categories` | `[johnny_decimal]` `khu`, `toi_da_category` |
 | `[assistant]` `name`, `label`, `levels`, `stale_after_days` | `[javis]` `nhan`, `treo_toi_da_ngay` |
-| `[assistant.plugin]` `timeout_seconds` · `[assistant.guard]` | (new; were fixed in code) |
+| `[assistant.guard]` | (new; was fixed in code) |
+| `[assistant]` `id_key`, `id_prefix`, `id_length` (4.6) | (new) |
+| `[checks]` `g4_cards`, `jd_index`, `unclosed_frontmatter`, `unreadable_dates`, `version_drift`, `task_ids` (on/off, 4.6) · `card_lanes`, `frontmatter_lanes`, `valid_until_lanes` (lists of `[paths]` keys) · `max_value_chars` (40) | (new) |
+| `[drive]` `jd_example_headings` · `[johnny_decimal]` `closed_mark` (4.6) | (new) |
 
 ## Frontmatter keys
 
@@ -156,6 +159,13 @@ Capture channels: `hand` (typed or written, was `tay`), `voice` (was `noi`), `te
 | AC-01 · AC-02 · AC-03 | HD-01 · HD-02 · HD-03 | Project status invalid · active project missing outcome or criteria · stopped project without a reason |
 | EX-01 · EX-02 · EX-03 | TH-01 · TH-02 · TH-03 | Milestone without a board · active project without any task · project past its due date |
 | AS-01 · AS-02 | JV-01 · JV-02 | Assignment label without a valid level · stale assignment |
+| AS-03 (4.6) | (new) | Two next actions with the same id, or an id of digits only |
+| G4-01 · G4-02 (4.6) | (new) | Note with cards whose credibility is outside 1–2 · note with cards past its `valid_until` |
+| JD-01 · JD-02 (4.6) | (new) | Johnny Decimal index line whose folder is missing · numbered folder with no index line |
+| FM-01 (4.6) | (new) | Frontmatter opens with `---` and never closes |
+| VD-02 · EX-04 (4.6) | (new) | `valid_until` or `due` that is not a date |
+| VR-01 (4.6) | (new) | `brain.toml` records another major version than the CLI |
+| VR-02 · CK-01 (4.6, `Note:` lines, not warnings) | (new) | `brain.toml` records another minor version · a rule is turned off or silenced in `[checks]` or by an empty `[drive] jd_index` |
 
 ## Files and folders
 

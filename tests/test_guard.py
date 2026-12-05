@@ -1,5 +1,5 @@
 """The shared write guard (tools/brain/guard.py) and the Claude Code hook that runs it
-(integrations/claude-code/write_guard.py). Moved here from the Javis OS plugin test when that adapter was removed (FR-15).
+(integrations/claude-code/write_guard.py). Moved here from the test of the removed single-platform plugin (FR-15).
 Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 

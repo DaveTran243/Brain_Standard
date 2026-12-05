@@ -243,6 +243,8 @@ def _jd_findings(brain: Brain) -> list[str]:
         loc = e["fields"].get("location", "")
         if not loc or (mark and mark in e["line"]) or ABSOLUTE_RE.match(loc):
             continue
+        if _through_link(brain.vault, loc):            # a link is not judged: a loop or a link out reads as missing on Windows
+            continue
         try:
             target = (brain.vault / loc).resolve()
         except (RuntimeError, OSError, ValueError):   # a link loop (RuntimeError before Python 3.13), an odd path: skip it
@@ -260,6 +262,22 @@ def _jd_findings(brain: Brain) -> list[str]:
             if m and lo <= int(m.group(1)) <= hi and d.name[:5] not in have:
                 out.append(f"JD-02 · {brain.rel(d.parent)}/{shown(brain, d.name)}: folder has no line in {index}")
     return out
+
+
+def _through_link(vault: Path, loc: str) -> bool:
+    """True when a part of vault/loc that is there is a symbolic link. JD-01 does not follow links, as JD-02 does not:
+    Windows reports a link loop as a missing file, so a link cannot be told apart from a folder that is gone."""
+    path = vault
+    for part in Path(loc).parts:
+        path = path / part
+        try:
+            if os.path.islink(path):
+                return True
+            if not os.path.lexists(path):
+                return False
+        except (OSError, ValueError):
+            return True
+    return False
 
 
 def _is_missing(target: Path) -> bool:

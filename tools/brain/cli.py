@@ -26,15 +26,31 @@ def print_findings(errors: list[str], warnings: list[str]) -> None:
         print("Vault is clean.")
 
 
-def think_findings(errors: list[str], warnings: list[str]) -> None:
-    """One thinking step per rule family (G1, PR, AS, KG…): how many errors and warnings each raised."""
+def think_findings(brain: Brain, errors: list[str], warnings: list[str]) -> None:
+    """One thinking step per trust gate G1–G4 and per lane, always, with what it holds and what was found there; then
+    one per rule family that belongs to neither (FM, VR…)."""
     fam: dict[str, list[int]] = {}
     for i, group in enumerate((errors, warnings)):
         for f in group:
-            code = f.split(" · ", 1)[0].split("-", 1)[0] if " · " in f else "other"
-            fam.setdefault(thinking.clean(code, 6), [0, 0])[i] += 1
+            fam.setdefault(checks.family(f), [0, 0])[i] += 1
+    cov = checks.coverage(brain)
+
+    def found(codes) -> tuple[int, int, str]:
+        e = sum(fam.get(c, [0, 0])[0] for c in codes)
+        w = sum(fam.get(c, [0, 0])[1] for c in codes)
+        return e, w, "fail" if e else ("warn" if w else "ok")
+
+    for gate in thinking.GATES:
+        e, w, status = found([c for c, g in checks.RULE_GATE.items() if g == gate])
+        step(f"Gate {gate}", f"{cov[gate]} · {e} error(s), {w} warning(s)", status, gate=gate)
+    for lane in thinking.LANES:
+        codes = [c for c, ln in checks.RULE_LANE.items() if ln == lane and c not in checks.RULE_GATE]
+        e, w, status = found(codes)
+        step(f"Lane {lane}", f"{cov[lane]} · {e} error(s), {w} warning(s)" + (f" ({', '.join(codes)})" if codes else ""),
+             status, lane=lane)
     for code, (e, w) in sorted(fam.items()):
-        step(f"Rules {code}", f"{e} error(s), {w} warning(s)", "fail" if e else "warn")
+        if code not in checks.RULE_GATE and code not in checks.RULE_LANE:
+            step(f"Rules {thinking.clean(code, 6)}", f"{e} error(s), {w} warning(s)", "fail" if e else "warn")
 
 
 # ---------------------------------------------------------------- commands
@@ -62,7 +78,7 @@ def cmd_check(brain: Brain, a) -> int:
     errors, warnings = checks.check(brain)
     step("Apply the rules and gates G1–G4", f"{len(errors)} error(s), {len(warnings)} warning(s)",
          "fail" if errors else ("warn" if warnings else "ok"))
-    think_findings(errors, warnings)
+    think_findings(brain, errors, warnings)
     thinking.outcome("vault is clean" if not errors and not warnings else f"{len(errors)} errors · {len(warnings)} warnings",
                      "fail" if errors else ("warn" if warnings else "ok"))
     print_findings(errors, warnings)
@@ -101,6 +117,14 @@ def cmd_turn(brain: Brain, a) -> int:
 def cmd_weekly(brain: Brain, a) -> int:
     step("Read the lanes", "projects, next actions, the Inbox, agent items, turns, knowledge notes")
     m = metrics.measure(brain)
+    step("Measure the Inbox", f"{m['inbox']} item(s), oldest {m['inbox_oldest_days']} day(s)", lane="inbox")
+    step("Measure gate G1", f"{m['rejected']} rejected this week, {m['incomplete_records_pct']}% of agent items with an "
+         "incomplete record", "warn" if m["incomplete_records_pct"] else "ok", gate="G1")
+    step("Measure the action lane", f"{m['projects_active']} active project(s), {m['next_open']} open / {m['next_done']} "
+         f"done next actions, {m['assigned_open']} assigned open", lane="action")
+    step("Measure the knowledge lane", f"{m['permanent_new']} new permanent note(s), {m['fleeting_old']} old fleeting, "
+         f"{m['past_valid_until']} past valid_until", "warn" if m["fleeting_old"] or m["past_valid_until"] else "ok",
+         lane="knowledge")
     step("Measure, never forbid", f"week {m['week']}: {len(m)} measures, no limit enforced", "info")
     text = metrics.render(brain, m)
     print(text)
@@ -133,9 +157,9 @@ def check_level(brain: Brain, level: str | None) -> None:
 
 def cmd_assigned(brain: Brain, a) -> int:
     check_level(brain, a.level)
-    step("Read Next Actions", f"look for {brain.assistant['label']}:<level> labels")
+    step("Read Next Actions", f"look for {brain.assistant['label']}:<level> labels", lane="action")
     open_ = assistant.open_up_to(brain, a.level)
-    step("Keep the open ones within the ceiling", f"{len(open_)} open at level {a.level or 'any'} or below")
+    step("Keep the open ones within the ceiling", f"{len(open_)} open at level {a.level or 'any'} or below", lane="action")
     thinking.outcome(f"{len(open_)} assigned task(s)")
     if not open_:
         suffix = f" at level {a.level} or below." if a.level else "."
@@ -161,14 +185,14 @@ def cmd_report(brain: Brain, a) -> int:
 
 def cmd_kg(brain: Brain, a) -> int:
     if a.sub == "build":
-        step("Find the documents", f"kinds {', '.join(brain.cfg['kg']['kinds'])}; the Inbox is never read")
+        step("Find the documents", f"kinds {', '.join(brain.cfg['kg']['kinds'])}; the Inbox is never read", lane="knowledge")
         r = kg.build(brain, full=a.full, use_llm=True if a.llm else (False if a.no_llm else None))
         step("Read what changed", f"{r['changed']} of {r['documents']} documents read again, {r['removed']} removed"
-             + (" (full rebuild)" if a.full else ""))
+             + (" (full rebuild)" if a.full else ""), lane="knowledge")
         step("Extract triples", ("with the LLM" if r["llm"] else "with the rules only")
              + (f"; {r['llm_errors']} failed at the LLM and kept their rule triples" if r["llm_errors"] else ""),
-             "warn" if r["llm_errors"] else "ok")
-        step("Infer and save", f"{r['triples']} triples, {r['inferred']} inferred")
+             "warn" if r["llm_errors"] else "ok", lane="knowledge")
+        step("Infer and save", f"{r['triples']} triples, {r['inferred']} inferred", lane="knowledge")
         thinking.outcome(f"{r['triples']} triples")
         print(f"Knowledge graph: {r['triples']} triples (+{r['inferred']} inferred) from {r['documents']} documents; "
               f"{r['changed']} read again, {r['removed']} removed" + (" · with the LLM" if r["llm"] else " · rules only"))
@@ -179,15 +203,15 @@ def cmd_kg(brain: Brain, a) -> int:
         step("Read the question", f"{len(question.split())} words")
         seeds, facts = kg.ask(brain, question, a.max, a.hops)
         step("Find the entities it names", f"{len(seeds)} seed(s): " + ", ".join(thinking.clean(x, 24) for x in seeds[:6])
-             if seeds else "none matched the graph", "ok" if seeds else "warn")
+             if seeds else "none matched the graph", "ok" if seeds else "warn", lane="knowledge")
         trust: dict[str, int] = {}
         for t in facts:
             trust[str(t.get("trust") or "?")] = trust.get(str(t.get("trust") or "?"), 0) + 1
         step("Walk the graph", f"{a.hops or brain.cfg['kg']['hops']} hop(s), {len(facts)} fact(s) kept, at most "
-             f"{a.max or brain.cfg['kg']['max_facts']}")
+             f"{a.max or brain.cfg['kg']['max_facts']}", lane="knowledge")
         if facts:
             step("Weigh the trust", " · ".join(f"{thinking.clean(k, 12)} {v}" for k, v in sorted(trust.items()))
-                 + "; unverified and agent facts are leads, not facts", "info")
+                 + "; unverified and agent facts are leads, not facts", "info", lane="knowledge")
         thinking.outcome(f"{len(facts)} fact(s)" if facts else "the graph holds nothing about that", "ok" if facts else "warn")
         if not facts:
             print("The graph holds nothing about that yet." + ("" if kg.load(brain) else " Build it first: brain kg build"))
@@ -203,7 +227,7 @@ def cmd_kg(brain: Brain, a) -> int:
         print("  hubs:     " + ", ".join(st["top"]))
     elif a.sub == "suggest":
         found = kg.suggest(brain, a.max)
-        step("Look for gaps", f"{len(found)} suggestion(s); none is written anywhere, the owner vets them")
+        step("Look for gaps", f"{len(found)} suggestion(s); none is written anywhere, the owner vets them", lane="knowledge")
         if not found:
             print("No suggestions: the graph has no gaps it can see." + ("" if kg.load(brain) else " Build it first: brain kg build"))
             return 0
@@ -215,7 +239,7 @@ def cmd_kg(brain: Brain, a) -> int:
              f"{len((a.summary or '').split())} words")
         step("Keep the trust apart", "the owner's words are trusted as owner; the agent's summary only as agent", "info")
         n = kg.remember(brain, a.prompt or "", a.session or "", [a.summary] if a.summary else [])
-        step("Fold it into the graph", f"{n} memory triple(s) added")
+        step("Fold it into the graph", f"{n} memory triple(s) added", lane="knowledge")
         thinking.outcome(f"{n} memory triples")
         print(f"Remembered: {n} memory triples added to the knowledge graph.")
     elif a.sub == "export":
@@ -225,7 +249,7 @@ def cmd_kg(brain: Brain, a) -> int:
             raise BrainError("The platform map is off: set [drive] enabled = true and root in brain.toml.", code=1)
         r = drive.scan(brain, full=a.full)
         step("Scan the platform root", f"{r['folders']} folders, {r['files']} files; {r['read']} read again, "
-             f"{r['removed']} gone")
+             f"{r['removed']} gone", lane="files")
         print(f"Platform map of {drive.root(brain)}: {r['folders']} folders, {r['files']} files ({r['datasets']} "
               f"datasets counted as one node each), {r['triples']} triples; {r['read']} folders read again, "
               f"{r['removed']} gone.")
@@ -251,9 +275,9 @@ def cmd_where(brain: Brain, a) -> int:
         raise BrainError("The platform map is off: set [drive] enabled = true and root in brain.toml.", code=1)
     if not brain.path("drive_graph").is_file():
         raise BrainError("The platform map is empty. Build it first: brain kg drive", code=1)
-    step("Read the map before the disk", "the platform map answers; no folder is opened")
+    step("Read the map before the disk", "the platform map answers; no folder is opened", lane="files")
     hits = drive.where(brain, " ".join(a.query), a.max)
-    step("Rank the places", f"{len(hits)} match(es)", "ok" if hits else "warn")
+    step("Rank the places", f"{len(hits)} match(es)", "ok" if hits else "warn", lane="files")
     if a.json:
         print(json.dumps(hits, ensure_ascii=False, indent=1))
     elif not hits:
@@ -276,6 +300,11 @@ def cmd_search(brain: Brain, a) -> int:
             lanes[r["lane"]] = lanes.get(r["lane"], 0) + 1
         unv = sum(1 for r in res["results"] if r["unverified"])
         exp = sum(1 for r in res["results"] if r["expired"])
+        for big in thinking.LANES:
+            hits = [r for r in res["results"] if thinking.LANE_OF.get(r["lane"]) == big]
+            if hits:
+                step(f"Found in the {big} lane", f"{len(hits)} section(s): " + ", ".join(
+                     f"{thinking.clean(k, 16)} {v}" for k, v in lanes.items() if thinking.LANE_OF.get(k) == big), lane=big)
         step("Flag the trust", ", ".join(f"{thinking.clean(k, 16)} {v}" for k, v in lanes.items())
              + f"; {unv} unverified, {exp} expired", "warn" if unv or exp else "ok")
         step("Answer from the notes", "cite each as path:line; best result first", "info")
@@ -308,7 +337,8 @@ def cmd_index(brain: Brain, a) -> int:
 def cmd_read(brain: Brain, a) -> int:
     step("Check the path", "inside the vault, a Markdown note, no link leading out")
     r = reading.read_note(brain, a.path, a.start, a.lines)
-    step("Read the lines", f"{r['path']} lines {r['from']}–{r['to']} of {r['total']}, numbered to cite as path:line")
+    step("Read the lines", f"{r['path']} lines {r['from']}–{r['to']} of {r['total']}, numbered to cite as path:line",
+         lane=thinking.LANE_OF.get(search.lane_of(brain, r["path"])))
     thinking.outcome(f"{r['to'] - r['from'] + 1} line(s)")
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=1))
@@ -407,7 +437,7 @@ def cmd_hook(brain: Brain, a) -> int:
             if cfg["enabled"] and cfg["read_on_prompt"] and text:
                 ctx = kg.context(brain, text)
                 step("Read the knowledge graph before the answer", f"{max(0, len(ctx.splitlines()) - 1)} fact(s) handed "
-                     "to the agent" if ctx else "nothing in the graph about it", "ok" if ctx else "info")
+                     "to the agent" if ctx else "nothing in the graph about it", "ok" if ctx else "info", lane="knowledge")
                 if ctx:
                     print(ctx)
             dcfg = brain.cfg["drive"]
@@ -421,7 +451,7 @@ def cmd_hook(brain: Brain, a) -> int:
                 st = json.loads(notes.read(f))
                 if not st.get("remembered"):
                     n = kg.remember(brain, st.get("prompt", ""), session, kg.summaries_since(brain, st["stamp"]))
-                    step("Fold the turn into the graph", f"{n} memory triple(s) added")
+                    step("Fold the turn into the graph", f"{n} memory triple(s) added", lane="knowledge")
                     notes.write(f, json.dumps({**st, "remembered": True}, ensure_ascii=False) + "\n")
             if drive.enabled(brain) and brain.cfg["drive"]["update_on_stop"]:
                 drive.scan(brain)
@@ -434,14 +464,28 @@ def cmd_thinking(brain: Brain, a) -> int:
     """Replay the thinking log: how each recent flow went, step by step. --follow keeps printing new flows."""
     import time
     seen = 0
-    recs = thinking.read_log(brain.root, brain.cfg, None, a.flow)
+    if a.gate and a.gate.upper() not in thinking.GATES:
+        raise BrainError(f"--gate must be one of: {', '.join(thinking.GATES)}.")
+    if a.lane and a.lane.lower() not in thinking.LANES:
+        raise BrainError(f"--lane must be one of: {', '.join(thinking.LANES)}.")
+    gate, lane = (a.gate or "").upper() or None, (a.lane or "").lower() or None
+
+    def pick(recs):
+        if not gate and not lane:
+            return recs
+        return [thinking.only(r, gate, lane) for r in recs if thinking.touches(r, gate, lane)]
+
+    recs = pick(thinking.read_log(brain.root, brain.cfg, None, a.flow))
     last = a.last or thinking.settings(brain.cfg)["replay_runs"]
     if a.json:
         print(json.dumps(recs[-last:], ensure_ascii=False, indent=1))
         return 0
     if not recs and not a.follow:
-        print("Nothing in the thinking log yet. Every brain command adds its steps to it; run one, or add --think "
-              "to watch it live.")
+        if gate or lane:
+            print(f"No flow in the thinking log went through {' and '.join(x for x in (gate, lane) if x)} yet.")
+        else:
+            print("Nothing in the thinking log yet. Every brain command adds its steps to it; run one, or add --think "
+                  "to watch it live.")
         return 0
     for rec in recs[-last:]:
         print(thinking.render_record(rec))
@@ -451,7 +495,7 @@ def cmd_thinking(brain: Brain, a) -> int:
     try:
         while True:
             time.sleep(1)
-            recs = thinking.read_log(brain.root, brain.cfg, None, a.flow)
+            recs = pick(thinking.read_log(brain.root, brain.cfg, None, a.flow))
             if len(recs) < seen:   # the log was trimmed
                 seen = 0
             for rec in recs[seen:]:
@@ -587,6 +631,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--last", type=int, help=f"how many flows (default [thinking] replay_runs, {d['thinking']['replay_runs']})")
     p.add_argument("--flow", help="only this flow, e.g. capture, submit, search, kg ask")
     p.add_argument("--follow", action="store_true", help="keep printing new flows as they finish (Ctrl+C to stop)")
+    p.add_argument("--gate", help="only flows that went through this trust gate, and only their steps there: G1–G4")
+    p.add_argument("--lane", help="only flows that wrote to or read this lane, and only those steps: "
+                   "inbox, action, knowledge, files")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_thinking)
 

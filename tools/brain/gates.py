@@ -55,6 +55,30 @@ def explain(grade: str, gates: dict) -> str:
     return f"source {source} with credibility {credibility}: literature at most"
 
 
+GATE_NAMES = {"G1": "intake", "G2": "literature", "G3": "permanent note", "G4": "flashcard"}
+
+
+def later(grade: str, gates: dict) -> list[tuple[str, bool, str]]:
+    """(gate, passes, why) for G2, G3 and G4: how far along the knowledge lane a grade that passed G1 may travel.
+    Each later gate needs the one before it."""
+    parsed = parse_grade(grade, gates)
+    if parsed is None:
+        return []
+    source, credibility = parsed
+    g2 = source in gates["literature_sources"]
+    g3 = g2 and credibility in gates["permanent_credibility"]
+    g4 = g2 and credibility in gates["card_credibility"]
+    s, p, c = (span(gates["literature_sources"]), span(gates["permanent_credibility"]), span(gates["card_credibility"]))
+    return [
+        ("G2", g2, f"source {source} {'is' if g2 else 'is not'} in {s}: "
+                   + ("may become a literature note" if g2 else "stops before literature")),
+        ("G3", g3, (f"credibility {credibility} {'is' if credibility in gates['permanent_credibility'] else 'is not'} "
+                    f"in {p}: " if g2 else "needs G2 first: ") + ("may back a permanent note" if g3 else "stops before a permanent note")),
+        ("G4", g4, (f"credibility {credibility} {'is' if credibility in gates['card_credibility'] else 'is not'} in {c}: "
+                    if g2 else "needs G2 first: ") + ("may become a flashcard" if g4 else "no flashcard")),
+    ]
+
+
 def missing_fields(fm: dict, gates: dict) -> list[str]:
     return [k for k in gates["required_fields"] if not fm.get(k)]
 

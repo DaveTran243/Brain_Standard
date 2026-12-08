@@ -77,7 +77,7 @@ Brain_Standard 4.0 uses English for every name in the system: commands, configur
 | `brain assigned [--level L]` | List open assigned tasks | `brain javis [--muc M]` |
 | `brain report <id or n> "result" [--level L]` · `brain report --id=<id> "result"` | Mark an assigned task done and send the result to the Inbox. An id stays right when Next Actions changes; an id that starts with `-` needs `--id=` or `--`; two open tasks with the same id make it refuse | `brain xong <số> "…" [--muc M]` |
 | `brain migrate [--dry-run]` | Convert a 3.0 brain to 4.0 names | (new) |
-| `brain --think <command>` · `brain thinking [--last n] [--flow F] [--follow]` | Show each processing step of a flow as it runs; replay the thinking log ([thinking.md](thinking.md)) | (new) |
+| `brain --think <command>` · `brain thinking [--last n] [--flow F] [--gate G] [--lane L] [--follow]` | Show each processing step of a flow as it runs, tagged with its gate and lane; replay the thinking log ([thinking.md](thinking.md)) | (new) |
 
 Turn types: `task` (produced a task), `idea` (produced an idea or note), `file` (produced a file or code), `drop` (nothing kept). Up to 3.0: `viec`, `y`, `file`, `xoa`.
 

@@ -4,6 +4,20 @@ Every data flow through the brain shows how it is being processed, step by step,
 
 A flow is one run of one command. Capture, submit through G1, check, turn, weekly, assign, assigned, report, the knowledge graph (`kg build`, `kg ask`, `kg remember`, `kg suggest`, `kg drive`), search, index, read, cite-check, where, the Claude Code hooks and migrate are all flows. `brain dashboard` and `brain thinking` are not: one is long-running, the other only reads the log.
 
+## Gates and lanes
+
+A step that belongs to a trust gate or a lane carries it as a tag, shown after the step as `⟨G1 · inbox⟩`:
+
+| Tag | Values | Means |
+| --- | --- | --- |
+| `gate` | `G1`, `G2`, `G3`, `G4` | the step applies that trust gate ([trust-gates.md](trust-gates.md)) |
+| `lane` | `inbox`, `action`, `knowledge`, `files` | the step writes to or reads from the Inbox or that lane ([flow.md](flow.md)) |
+
+- `submit` goes through G1 (record, grade, reach), then shows G2, G3 and G4 one by one, each passed or where the item stops, and ends in the Inbox. A grade C3, for example, passes G2 (literature) and stops before G3 and G4.
+- `capture` never carries a gate: the owner's words skip G1. It ends in the Inbox.
+- `check` always shows one step per gate and per lane, with what it holds and what was found there, also on a clean vault: `Gate G2 — 4 graded literature note(s): source A–C, an archived copy · 0 error(s), 0 warning(s)`. Rule families map to them as G1→G1 and inbox; G2, G3, G4→their gate and knowledge; KN, VD, KG→knowledge; AC, EX, AS→action; JD→files. FM and VR belong to neither and get a step of their own when they find something.
+- `weekly` measures the Inbox, G1, the action lane and the knowledge lane; `assign`, `assigned` and `report` work in the action lane; `kg …` and the hooks in the knowledge lane; `where` and `kg drive` in the files lane; `search` and `read` in the lane of what they found.
+
 ## Watch it in the terminal
 
 ```sh
@@ -44,6 +58,8 @@ bin/brain thinking                  # the last 10 flows, with their steps
 bin/brain thinking --flow submit    # only one flow
 bin/brain thinking --follow         # keep printing flows as they finish: watch an agent work
 bin/brain thinking --json --last 50
+bin/brain thinking --gate G1        # only flows that went through G1, and only their steps there
+bin/brain thinking --lane knowledge # only flows that wrote to or read the knowledge lane
 ```
 
 The log lives outside the brain, in your state folder: `BRAIN_STATE_DIR` when set, else `$XDG_STATE_HOME/brain` or `~/.local/state/brain`, on Windows `%LOCALAPPDATA%\brain`; one file per brain, `thinking/<brain folder>-<hash>.jsonl`. So a command that only reads, such as `brain check`, still writes nothing to the brain, and the log is never committed. `[thinking] log_file` puts it elsewhere (a relative path is under the brain folder, e.g. `.brain/thinking.jsonl`, which git already ignores); `log = false` keeps no log. The log keeps the newest `log_max_events` flows.
@@ -71,7 +87,9 @@ The agent tools run each command with `BRAIN_THINK=agent`: the steps come as JSO
 
 ## On the dashboard
 
-`brain dashboard` has a **Thinking** panel: the newest flows, by you or an agent, newest first, each with its steps. The page asks `/api/thinking` every 2 seconds, so a flow appears a moment after it finishes and the newest one opens by itself. The panel only reads the log; the dashboard stays read-only.
+`brain dashboard` has a **Flow map**: the Inbox, gates G1 to G4 and the three lanes, drawn as in [flow.md](flow.md). A box glows, and the arrows between two glowing boxes move, while a flow goes through it (its last step there is at most 20 seconds old). Each box gives its steps in the last 24 hours, with an amber or red border when some of them warned or failed; hovering it shows its last step. A line under the map names the last gate or lane data went through.
+
+Below it, a **Thinking** panel: the newest flows, by you or an agent, newest first, each with its steps. The page asks `/api/thinking` every 2 seconds, so a flow appears a moment after it finishes and the newest one opens by itself. The panel only reads the log; the dashboard stays read-only.
 
 ## What a step may say
 

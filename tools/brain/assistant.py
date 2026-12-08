@@ -119,7 +119,7 @@ def assign(brain: Brain, match: str, level: str) -> str:
     hits = [i for i, line in enumerate(lines)
             if (m := TASK_RE.match(line)) and m.group(2) == " " and match.lower() in m.group(3).lower()]
     thinking.step("Find the next action", f"{len(hits)} open next action(s) match in {brain.rel(p)}; exactly 1 is needed",
-                  "ok" if len(hits) == 1 else "fail")
+                  "ok" if len(hits) == 1 else "fail", lane="action")
     if len(hits) != 1:
         raise BrainError(f"Need exactly 1 open next action containing '{match}', found {len(hits)}.")
     i = hits[0]
@@ -132,12 +132,14 @@ def assign(brain: Brain, match: str, level: str) -> str:
     if not id_re(brain).search(lines[i]):
         taken = {t for _, t in task_ids(brain)}
         task_id = f" · {brain.assistant['id_key']}:{new_id(brain, lines[i].strip(), taken)}"
-        thinking.step("Give it an id", f"{task_id.strip(' ·')}, unique among {len(taken)} id(s) in Next Actions")
+        thinking.step("Give it an id", f"{task_id.strip(' ·')}, unique among {len(taken)} id(s) in Next Actions",
+                      lane="action")
     else:
         thinking.step("Give it an id", "it already has one; kept", "info")
     lines[i] = f"{lines[i].rstrip()} · {brain.assistant['label']}:{level} · assigned {brain.today:%Y-%m-%d}{task_id}"
     notes.write(p, "\n".join(lines) + "\n")
-    thinking.step("Label and date it", f"{brain.assistant['label']}:{level} · assigned {brain.today:%Y-%m-%d} on line {i + 1}")
+    thinking.step("Label and date it", f"{brain.assistant['label']}:{level} · assigned {brain.today:%Y-%m-%d} on line {i + 1}",
+                  lane="action")
     thinking.outcome(f"assigned at level {level}")
     return TASK_RE.match(lines[i]).group(3)
 
@@ -164,7 +166,7 @@ def report(brain: Brain, ref: int | str, result: str, max_level: str | None) -> 
     if not result:
         raise BrainError("A result sentence is required: what was done and where the result is.")
     open_ = open_up_to(brain, max_level)
-    thinking.step("List the open assignments", f"{len(open_)} open at level {max_level or 'any'} or below")
+    thinking.step("List the open assignments", f"{len(open_)} open at level {max_level or 'any'} or below", lane="action")
     ref = str(ref).strip()
     if ref.isdigit():
         number = int(ref)
@@ -189,12 +191,12 @@ def report(brain: Brain, ref: int | str, result: str, max_level: str | None) -> 
     lines = notes.read(p).splitlines()
     lines[a.line] = lines[a.line].replace("- [ ]", "- [x]", 1).rstrip() + f" · done {brain.today:%Y-%m-%d}"
     notes.write(p, "\n".join(lines) + "\n")
-    thinking.step("Check it off", f"line {a.line + 1} of {brain.rel(p)} · done {brain.today:%Y-%m-%d}")
+    thinking.step("Check it off", f"line {a.line + 1} of {brain.rel(p)} · done {brain.today:%Y-%m-%d}", lane="action")
     task = plain_text(brain, a.text)
     channel = brain.assistant["result_channel"]
     notes.append(brain.path("inbox"), f"- [{brain.stamp}] ({channel}) Result \"{task}\": {result}\n",
                  brain.cfg["files"]["inbox_header"])
     thinking.step("Send the result to the Inbox", f"channel {channel}; it goes no further than fleeting until the "
-                  "owner clarifies it")
+                  "owner clarifies it", lane="inbox")
     thinking.outcome("reported; the result is in the Inbox")
     return task

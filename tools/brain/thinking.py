@@ -8,6 +8,8 @@ While it runs, each processing step is recorded: what the brain is doing, what i
 - handed to an agent as JSON lines on stderr when BRAIN_THINK=agent, which the shared agent tools turn into a
   <brain-thinking> block in the tool result and into live MCP progress messages, so every AI client shows them while
   the tool runs;
+- tagged, when a step belongs to one, with its trust gate (G1–G4) and its lane (inbox, action, knowledge, files), so
+  the dashboard's flow map lights the gate or lane data is going through and `brain thinking --gate/--lane` filters;
 - appended to the thinking log, which `brain thinking` replays and the dashboard's Thinking panel follows live. The
   log lives outside the brain, in the user's state folder (BRAIN_STATE_DIR, else XDG_STATE_HOME or ~/.local/state,
   on Windows LOCALAPPDATA; then brain/thinking/<brain>-<hash>.jsonl), so a command that only reads still writes
@@ -35,6 +37,11 @@ STATE_ENV = "BRAIN_STATE_DIR"     # where the thinking log of every brain is kep
 ENV = "BRAIN_THINK"                 # 1/true/on: show on stderr · agent: JSON lines for the agent tools · 0/off: never
 AGENT_MARK = "@@brain-think "       # prefix of a step line in agent mode; the agent tools take these lines out
 STATUSES = ("ok", "info", "warn", "fail")
+GATES = ("G1", "G2", "G3", "G4")                  # the trust gates a step may belong to
+LANES = ("inbox", "action", "knowledge", "files")  # the Inbox and the three lanes a step may write to or read from
+# The lane of each search lane name (search.lane_of): PARA stores belong to the action lane, notes to knowledge.
+LANE_OF = {"permanent": "knowledge", "literature": "knowledge", "fleeting": "knowledge", "map": "knowledge",
+           "project": "action", "action": "action", "area": "action", "archive": "action", "code": "files"}
 ICONS = {"ok": "▸", "info": "·", "warn": "!", "fail": "✗"}
 DROPPED = {"Cc", "Cf", "Zl", "Zp"}
 
@@ -105,17 +112,22 @@ class Flow:
             self._emit_human(f"◆ brain is thinking · {self.name}")
 
     # -- steps
-    def step(self, title: str, detail: str = "", status: str = "ok") -> None:
+    def step(self, title: str, detail: str = "", status: str = "ok", gate: str | None = None,
+             lane: str | None = None) -> None:
         limit = int(self.cfg["max_value_chars"])
         ev = {"run": self.run, "flow": self.name, "n": len(self.steps) + 1, "title": clean(title, 80),
               "detail": clean(detail, max(limit * 2, 40)), "status": status if status in STATUSES else "info",
               "ms": int((time.monotonic() - self.started) * 1000)}
+        if gate in GATES:
+            ev["gate"] = gate
+        if lane in LANES:
+            ev["lane"] = lane
         self.steps.append(ev)
         try:
             if self.how == "show":
                 self._open()
                 line = f"  {ev['n']:>2} {ICONS[ev['status']]} {ev['title']}"
-                self._emit_human(line + (f" — {ev['detail']}" if ev["detail"] else ""))
+                self._emit_human(line + (f" — {ev['detail']}" if ev["detail"] else "") + tags(ev))
             elif self.how == "agent":
                 self._emit_agent({"kind": "step", **ev})
         except Exception:  # noqa: BLE001 - showing a step never fails the command
@@ -228,11 +240,18 @@ def current() -> Flow | None:
     return _active.get()
 
 
-def step(title: str, detail: str = "", status: str = "ok") -> None:
-    """Record a step of the flow that is running; nothing happens outside a flow."""
+def step(title: str, detail: str = "", status: str = "ok", gate: str | None = None, lane: str | None = None) -> None:
+    """Record a step of the flow that is running; nothing happens outside a flow. gate (G1–G4) and lane (inbox,
+    action, knowledge, files) say which trust gate the step applies or which lane it writes to or reads."""
     f = _active.get()
     if f is not None:
-        f.step(title, detail, status)
+        f.step(title, detail, status, gate, lane)
+
+
+def tags(ev: dict) -> str:
+    """'  ⟨G1 · inbox⟩' for a step with a gate or a lane, else ''."""
+    t = [x for x in (ev.get("gate"), ev.get("lane")) if x]
+    return f"  ⟨{' · '.join(clean(x, 12) for x in t)}⟩" if t else ""
 
 
 def outcome(text: str, status: str = "ok") -> None:
@@ -268,7 +287,7 @@ def event_line(ev: dict) -> str:
                (f" · {clean(ev.get('outcome', ''), 120)}" if ev.get("outcome") else "")
     icon = ICONS.get(ev.get("status"), "·")
     detail = clean(ev.get("detail", ""), 140)
-    return f"{ev.get('n', '?')}. {icon} {clean(ev.get('title', ''), 80)}" + (f" — {detail}" if detail else "")
+    return f"{ev.get('n', '?')}. {icon} {clean(ev.get('title', ''), 80)}" + (f" — {detail}" if detail else "") + tags(ev)
 
 
 def block(events: list[dict]) -> str:
@@ -280,6 +299,50 @@ def block(events: list[dict]) -> str:
            "Show these steps to the owner as the brain's thinking."
     body = "\n".join(event_line(e) for e in events)
     return f"<brain-thinking>\n{head}\n{body.replace('</brain-thinking', '</brain_thinking')}\n</brain-thinking>"
+
+
+def touches(rec: dict, gate: str | None = None, lane: str | None = None) -> bool:
+    """Has a finished flow a step at this gate and/or in this lane?"""
+    return any((gate is None or ev.get("gate") == gate) and (lane is None or ev.get("lane") == lane)
+               for ev in rec.get("steps") or [])
+
+
+def only(rec: dict, gate: str | None = None, lane: str | None = None) -> dict:
+    """The flow with only its steps at this gate and/or in this lane."""
+    return {**rec, "steps": [ev for ev in rec.get("steps") or []
+                             if (gate is None or ev.get("gate") == gate) and (lane is None or ev.get("lane") == lane)]}
+
+
+NODES = ("inbox", "G1", "G2", "G3", "G4", "action", "knowledge", "files")
+
+
+def flow_map(runs: list[dict], now: float | None = None, window_s: int = 86400) -> dict:
+    """For the dashboard's flow map: per gate and lane, how many steps went through it within window_s, how many
+    warned or failed, how long ago the last one was, and the last step there. runs: finished flows, oldest first."""
+    import datetime as dt
+    now = time.time() if now is None else now
+    nodes = {n: {"steps": 0, "warn": 0, "fail": 0, "age_s": None, "last": "", "last_flow": "", "last_status": ""}
+             for n in NODES}
+    for rec in runs:
+        try:
+            at = dt.datetime.fromisoformat(str(rec.get("at"))).timestamp() + (rec.get("ms") or 0) / 1000
+        except ValueError:
+            continue
+        age = max(0, int(now - at))
+        for ev in rec.get("steps") or []:
+            for key in (ev.get("gate"), ev.get("lane")):
+                if key not in nodes:
+                    continue
+                n = nodes[key]
+                if age <= window_s:
+                    n["steps"] += 1
+                    n["warn"] += ev.get("status") == "warn"
+                    n["fail"] += ev.get("status") == "fail"
+                if n["age_s"] is None or age <= n["age_s"]:
+                    n.update(age_s=age, last=clean(ev.get("title", ""), 80) + (f" — {clean(ev.get('detail', ''), 80)}"
+                                                                              if ev.get("detail") else ""),
+                             last_flow=clean(rec.get("flow", ""), 30), last_status=ev.get("status", ""))
+    return {"window_s": window_s, "nodes": nodes}
 
 
 def render_record(rec: dict) -> str:

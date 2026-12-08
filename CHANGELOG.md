@@ -24,8 +24,9 @@ Version 4.6.0, milestones M1 (new rules and task ids) and M2 (docs match the cod
 - `brain --think <command>` (or `BRAIN_THINK=1`, or `[thinking] show = true`) shows the steps live on stderr; stdout is unchanged.
 - `brain thinking [--last n] [--flow …] [--follow] [--json]` replays the thinking log, kept outside the brain in the user's state folder (`BRAIN_STATE_DIR`, `~/.local/state/brain`, `%LOCALAPPDATA%\brain`).
 - Agent tools and the MCP server hand the steps to the agent: live as `notifications/progress` when the client sends a `progressToken`, and as a second content part `<brain-thinking>` in every tool result. `brain_mcp.py --no-think` or `[thinking] agents = false` turns it off.
-- The dashboard has a live **Thinking** panel (`/api/thinking`, every 2 seconds).
-- `[thinking]` in `defaults.toml`; `gates.explain()`; `tests/test_thinking.py`.
+- The dashboard has a live **Thinking** panel and a **Flow map** of the Inbox, gates G1–G4 and the three lanes that lights the gate or lane data is going through (`/api/thinking`, every 2 seconds).
+- Steps carry the trust gate (`G1`–`G4`) and the lane (`inbox`, `action`, `knowledge`, `files`) they belong to. `submit` shows G2, G3 and G4 one by one after G1; `check` always shows one step per gate and per lane, with what it holds and what it found; `brain thinking --gate G1` and `--lane knowledge` filter the log.
+- `[thinking]` in `defaults.toml`; `gates.explain()`, `gates.later()`, `checks.coverage()`; `tests/test_thinking.py`.
 
 ### Added · milestone M2
 - `bin/update_brain.py` reminds, after every run that does not fail (FR-18, ADR-26): the files your brain tracks that the standard once deleted and no longer has (grouped by folder), and the `version` line of `brain.toml` when it differs from the new version. It never edits or deletes anything.

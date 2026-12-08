@@ -254,8 +254,9 @@ def collect(brain: Brain, slug: str = "main", days: int | None = None) -> dict:
 def thinking_feed(brain: Brain, last: int = 15) -> dict:
     """The newest flows of the thinking log, newest first, for the live Thinking panel (docs/thinking.md). A step holds
     what the brain decided, never the text of a note, so the page still shows no note content."""
-    runs = thinking.read_log(brain.root, brain.cfg, max(1, min(int(last), 100)))
-    return {"schema": 1, "at": brain.now.isoformat(), "runs": list(reversed(runs))}
+    every = thinking.read_log(brain.root, brain.cfg)
+    runs = every[-max(1, min(int(last), 100)):]
+    return {"schema": 1, "at": brain.now.isoformat(), "runs": list(reversed(runs)), "map": thinking.flow_map(every)}
 
 
 def _kg_stats(brain: Brain):

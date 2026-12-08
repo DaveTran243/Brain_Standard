@@ -136,6 +136,74 @@ class CliThinkingTest(ThinkingCase):
         self.assertLessEqual(len(self.log()), 6)
 
 
+class GateLaneTest(ThinkingCase):
+    def tagged(self, rec: dict, key: str) -> list[str]:
+        return [ev.get(key) for ev in rec["steps"] if ev.get(key)]
+
+    def test_check_always_shows_every_gate_and_lane(self):
+        _, out = self.run_brain("--think", "check")
+        for name in ("Gate G1", "Gate G2", "Gate G3", "Gate G4", "Lane inbox", "Lane action", "Lane knowledge",
+                     "Lane files"):
+            self.assertIn(name, out)
+        rec = self.log()[-1]
+        self.assertEqual(self.tagged(rec, "gate"), ["G1", "G2", "G3", "G4"])
+        self.assertEqual(self.tagged(rec, "lane"), ["inbox", "action", "knowledge", "files"])
+
+    def test_check_puts_a_finding_on_its_gate_and_lane(self):
+        self.write("30-Knowledge/literature/bad.md", "---\ngrade: E2\n---\n\n# Bad\n")
+        self.run_brain("check")
+        steps = {ev["title"]: ev for ev in self.log()[-1]["steps"]}
+        self.assertEqual(steps["Gate G2"]["status"], "fail")
+        self.assertIn("2 error(s)", steps["Gate G2"]["detail"])      # G2-02 and G2-03
+        self.assertEqual(steps["Gate G1"]["status"], "ok")
+
+    def test_submit_walks_g1_then_g2_to_g4(self):
+        p = self.tmp / "item.md"
+        p.write_text(RECORD.replace("B2", "C3"), encoding="utf-8")
+        self.run_brain("submit", str(p))
+        steps = self.log()[-1]["steps"]
+        later = {ev["gate"]: ev["status"] for ev in steps if ev.get("gate") in ("G2", "G3", "G4")}
+        self.assertEqual(later, {"G2": "ok", "G3": "info", "G4": "info"})   # C3: literature, no permanent, no card
+        self.assertIn("inbox", self.tagged(self.log()[-1], "lane"))
+
+    def test_flows_tag_their_lanes(self):
+        self.run_brain("capture", "x")
+        self.run_brain("assigned")
+        self.run_brain("kg", "ask", "inbox")
+        lanes = [set(self.tagged(r, "lane")) for r in self.log()]
+        self.assertEqual(lanes, [{"inbox"}, {"action"}, {"knowledge"}])
+        self.assertEqual(self.tagged(self.log()[0], "gate"), [])          # the owner's words never go through G1
+
+    def test_brain_thinking_filters_by_gate_and_lane(self):
+        p = self.tmp / "item.md"
+        p.write_text(RECORD, encoding="utf-8")
+        self.run_brain("submit", str(p))
+        self.run_brain("capture", "x")
+        self.run_brain("assigned")
+        _, out = self.run_brain("thinking", "--gate", "g1")
+        self.assertIn("· submit ·", out)
+        self.assertNotIn("· capture ·", out)
+        self.assertNotIn("Save the item", out)                             # only the steps at G1
+        _, out = self.run_brain("thinking", "--lane", "inbox", "--json")
+        self.assertEqual([r["flow"] for r in json.loads(out)], ["submit", "capture"])
+        _, out = self.run_brain("thinking", "--lane", "files")
+        self.assertIn("No flow in the thinking log went through files", out)
+        code, out = self.run_brain("thinking", "--gate", "G7")
+        self.assertEqual(code, 2)
+
+    def test_flow_map_counts_and_heat(self):
+        import time
+        self.run_brain("capture", "x")
+        m = thinking.flow_map(self.log())
+        self.assertEqual(set(m["nodes"]), set(thinking.NODES))
+        self.assertEqual(m["nodes"]["inbox"]["steps"], 2)
+        self.assertLessEqual(m["nodes"]["inbox"]["age_s"], 5)
+        self.assertEqual(m["nodes"]["G1"]["steps"], 0)
+        later = thinking.flow_map(self.log(), now=time.time() + 2 * 86400)
+        self.assertEqual(later["nodes"]["inbox"]["steps"], 0)              # outside the 24 hours
+        self.assertIsNotNone(later["nodes"]["inbox"]["age_s"])
+
+
 class HelpersTest(unittest.TestCase):
     def test_clean_drops_control_characters_and_cuts(self):
         self.assertEqual(thinking.clean("a\x1b[31mb\nc", 60), "a [31mb c")
@@ -165,6 +233,7 @@ class AgentThinkingTest(McpCase):
         self.assertTrue(text.startswith("Captured to Inbox: call the bank"))
         self.assertIn("<brain-thinking>", text)
         self.assertIn("Choose the gate", text)
+        self.assertIn("⟨inbox⟩", text)
         self.assertNotIn(thinking.AGENT_MARK, text)
         self.assertEqual(seen[-1]["kind"], "done")
         plain = agent_tools.call(self.tmp, "brain_capture", {"text": "again"}, self.tmp)
@@ -203,11 +272,13 @@ class DashboardThinkingTest(ThinkingCase):
         feed = dashboard.thinking_feed(self.brain())
         self.assertEqual([r["flow"] for r in feed["runs"]], ["check", "capture"])
         self.assertNotIn("thinking", dashboard.collect(self.brain()))
+        self.assertEqual(feed["map"]["nodes"]["inbox"]["steps"], 3)   # capture 2, check 1
 
     def test_page_has_the_live_panel(self):
         page = dashboard.PAGE_FILE.read_text(encoding="utf-8")
         self.assertIn('id="thinking"', page)
         self.assertIn("/api/thinking", page)
+        self.assertIn('id="flowmap"', page)
 
 
 if __name__ == "__main__":

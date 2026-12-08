@@ -13,6 +13,11 @@ Two kinds of knowledge enter the graph and never mix:
   memory  what was said in a conversation: the owner's words (trust owner) and the turn summaries an agent recorded
           (trust agent). An agent's answer is never stored as a fact: facts an agent brings in enter only through
           gate G1 (brain submit), and come back as notes with their grade.
+
+A third kind is copied in, never extracted:
+  external  the skeleton of graphs the owner keeps outside the vault (brain kg import, e.g. D:/Claude_data/30-kg),
+            trust system: structure read by code from the owner's own data, so ranked after every note and memory.
+            A build keeps them and never infers from them; importing again replaces them.
 """
 from __future__ import annotations
 
@@ -163,8 +168,11 @@ def build(brain: Brain, full: bool = False, use_llm: bool | None = None, chat=No
         seen.pop(g, None)
         llm_docs.discard(g)
     triples = kgcore.dedupe(triples)
-    inferred = kgcore.infer(triples, cfg)
-    save(brain, triples + inferred, {"docs": seen, "llm_docs": sorted(llm_docs), "built": brain.stamp})
+    inferred = kgcore.infer([t for t in triples if t["kind"] != "external"], cfg)   # never from imported graphs
+    new_state = {"docs": seen, "llm_docs": sorted(llm_docs), "built": brain.stamp}
+    if (state or _state(brain)).get("imports"):
+        new_state["imports"] = (state or _state(brain))["imports"]
+    save(brain, triples + inferred, new_state)
     return {"documents": len(docs), "changed": len(changed), "removed": len(gone), "triples": len(triples),
             "inferred": len(inferred), "llm": bool(use_llm), "llm_errors": errors}
 
@@ -236,6 +244,90 @@ def summaries_since(brain: Brain, stamp: str) -> list[str]:
         return []
     return [m.group(2) for line in notes.read(p).splitlines()
             if (m := TURN_LINE_RE.match(line)) and m.group(1) >= stamp]
+
+
+# ---------------------------------------------------------------- imported graphs
+def _import_name(node: dict, ambiguous: set[str], max_chars: int) -> str:
+    label = " ".join(str(node.get("label") or node["id"]).split())
+    if label in ambiguous:   # the same label names different things (README.md in every repo): add where it is
+        where = node["id"].split(":", 1)[-1]
+        label = f"{label} ({where})" if where != label else label
+    return label if len(label) <= max_chars else label[: max_chars - 1] + "…"
+
+
+def import_graphs(brain: Brain, root: Path, only: list[str] | None = None) -> dict:
+    """Copy the skeleton of the graphs under root into the knowledge graph as kind "external".
+
+    root holds one folder per graph with nodes.jsonl ({"id", "type", "label", "attrs"}) and edges.jsonl
+    ({"s", "p", "o"} by node id), the shape D:/Claude_data/30-kg writes, plus an optional bridges.jsonl in any
+    sub-folder ({"a": {"kg", "id"}, "b": {...}, "p"}). Node types in [kg] import_drop_types ("type" for every graph,
+    "graph:type" for one) stay out, and so does every edge that touches them. Importing again replaces what an earlier
+    import of the same graph brought in; notes and memory are never touched."""
+    cfg = settings(brain)
+    root = Path(root)
+    if not root.is_dir():
+        raise FileNotFoundError(f"no folder {root}")
+    drop = set(cfg.get("import_drop_types", []))
+    max_chars = int(cfg.get("import_max_label", 80))
+    graphs = sorted(p for p in root.iterdir() if p.is_dir() and (p / "nodes.jsonl").is_file()
+                    and (not only or p.name in only))
+    if not graphs:
+        raise FileNotFoundError(f"no graph (a folder with nodes.jsonl) under {root}" + (f" named {', '.join(only)}" if only else ""))
+
+    def rows(f: Path):
+        with open(f, encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    yield json.loads(line)
+
+    kept: dict[str, dict[str, dict]] = {}
+    seen_nodes: dict[str, int] = {}
+    for g in graphs:
+        nodes, total = {}, 0
+        for n in rows(g / "nodes.jsonl"):
+            total += 1
+            if n.get("type") in drop or f"{g.name}:{n.get('type')}" in drop:
+                continue
+            nodes[n["id"]] = n
+        kept[g.name], seen_nodes[g.name] = nodes, total
+    by_label: dict[str, set[str]] = {}
+    for nodes in kept.values():
+        for n in nodes.values():
+            by_label.setdefault(" ".join(str(n.get("label") or n["id"]).split()), set()).add(n["id"])
+    ambiguous = {lab for lab, ids in by_label.items() if len(ids) > 1}
+    name = {(g, i): _import_name(n, ambiguous, max_chars) for g, nodes in kept.items() for i, n in nodes.items()}
+
+    def triple(src: str, s: tuple, p: str, o: tuple) -> dict:
+        return {"s": name[s], "p": " ".join(str(p).split()), "o": name[o], "st": kept[s[0]][s[1]].get("type", ""),
+                "ot": kept[o[0]][o[1]].get("type", ""), "src": src, "kind": "external", "method": "import",
+                "trust": "system", "grade": "", "quote": ""}
+
+    new, report = [], {}
+    for g in graphs:
+        src, before = f"kg:{g.name}", len(new)
+        if (g / "edges.jsonl").is_file():
+            for e in rows(g / "edges.jsonl"):
+                s, o = (g.name, e.get("s")), (g.name, e.get("o"))
+                if s in name and o in name and name[s] != name[o]:
+                    new.append(triple(src, s, e.get("p", "related to"), o))
+        report[g.name] = {"nodes": seen_nodes[g.name], "kept": len(kept[g.name]), "triples": len(new) - before}
+    bridges = 0
+    for f in sorted(root.glob("*/bridges.jsonl")):
+        for b in rows(f):
+            s, o = (b["a"].get("kg"), b["a"].get("id")), (b["b"].get("kg"), b["b"].get("id"))
+            if s in name and o in name and name[s] != name[o]:
+                new.append(triple(f"kg:{f.parent.name}", s, b.get("p", "same as"), o))
+                bridges += 1
+    srcs = {f"kg:{g.name}" for g in graphs} | {f"kg:{f.parent.name}" for f in root.glob("*/bridges.jsonl")}
+    triples = [t for t in load(brain) if not (t["kind"] == "external" and t["src"] in srcs)]
+    new = kgcore.dedupe(new)
+    state = _state(brain)
+    imports = dict(state.get("imports") or {})
+    for g in graphs:
+        imports[g.name] = {"root": root.as_posix(), "at": brain.stamp, **report[g.name]}
+    state["imports"] = imports
+    save(brain, triples + new, state)
+    return {"graphs": report, "bridges": bridges, "triples": len(new), "dropped_types": sorted(drop)}
 
 
 # ---------------------------------------------------------------- other views

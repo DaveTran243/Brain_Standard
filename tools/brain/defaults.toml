@@ -195,6 +195,12 @@ sentence_rules = true
 sentence_verbs = ["is a", "is an", "is", "are", "uses", "requires", "causes", "depends on", "replaces", "contains", "leads to", "decides", "là", "gồm", "dùng", "cần", "gây ra", "phụ thuộc vào", "thay thế", "thuộc", "quyết định", "dẫn tới"]
 sentence_max_subject_words = 6
 sentence_max_object_words = 8
+# brain kg import: graphs kept outside the vault (docs/knowledge-graph.md, "Imported graphs")
+import_root = ""               # e.g. "D:/Claude_data/30-kg"
+import_drop_types = ["msg_h", "msg_a", "tool_call", "tool", "event", "url", "domain", "day", "dangling",
+                     "file_cfg", "file_other", "commit", "author", "session", "size", "upload", "clip", "field", "key",
+                     "34-audio:file"]   # "type" for every graph, "graph:type" for one; the skeleton stays
+import_max_label = 80
 infer_taxonomy = true
 infer_min_chars = 4
 infer_max_words = 4

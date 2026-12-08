@@ -159,13 +159,23 @@ The graph never raises trust: an LLM reading a `graded B2` note produces `graded
 
 **Rules.** KG-01 (warning): no graph yet, or more than `max_stale_documents` documents changed since the last build (for example after editing notes by hand or a fresh clone). The hooks keep it current in normal use.
 
+### 7.1 · Imported graphs (`brain kg import`)
+
+Some owners keep graphs outside the vault, drawn by code from their raw data (for example `D:/Claude_data/30-kg`: one folder per data type with `nodes.jsonl` and `edges.jsonl`, and a `bridges.jsonl` joining them). `brain kg import <folder>` copies their skeleton into `_kg/triples.jsonl`:
+
+- kind `external`, source `kg:<graph folder>`, method `import`, trust `system`. `system` is not in the trust order, so retrieval ranks these facts after every note, memory and inferred fact: the owner's own notes still come first.
+- Node types in `[kg] import_drop_types` stay out with every edge that touches them (`type` for all graphs, `graph:type` for one). The default keeps projects, chats, notes, repos, files, functions and classes, papers, strata and reports, and leaves out single messages, tool calls, events, URLs, days and audio files.
+- Entities are named by their label; a label that names different nodes (README.md in every repo) gets the node's path added.
+- Importing again replaces what the earlier import of the same graph brought in. `brain kg build` (also `--full`) keeps them, and taxonomy inference never reads them. `state.json` records each import under `imports`.
+- The vault stays the source of truth (ADR-01): the imported graph is a copy, and the files it came from stay where they are.
+
 ## 8 · Interfaces
 
 | Interface | Read | Write |
 | --- | --- | --- |
 | Claude Code in the brain repository | `brain hook prompt` (UserPromptSubmit) | `brain hook stop` (Stop); setup in `integrations/claude-code/` |
 | Any MCP client (`integrations/mcp/brain_mcp.py`) | `brain_recall` | `brain_remember` |
-| A person | `brain kg ask`, `brain kg stats`, `brain kg suggest`, `brain kg export` | `brain kg build`, `brain kg remember` |
+| A person | `brain kg ask`, `brain kg stats`, `brain kg suggest`, `brain kg export` | `brain kg build`, `brain kg remember`, `brain kg import` |
 | A chat app without tools | the exported JSON or `kg ask` output attached as a document (by instruction) | none: the owner captures what matters |
 
 **Configuration** (`[kg]`, every key has a default):

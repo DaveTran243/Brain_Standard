@@ -242,6 +242,27 @@ def cmd_kg(brain: Brain, a) -> int:
         step("Fold it into the graph", f"{n} memory triple(s) added", lane="knowledge")
         thinking.outcome(f"{n} memory triples")
         print(f"Remembered: {n} memory triples added to the knowledge graph.")
+    elif a.sub == "import":
+        root = Path(a.path or brain.cfg["kg"].get("import_root") or "")
+        if not str(a.path or brain.cfg["kg"].get("import_root") or "").strip():
+            raise BrainError("Say which folder to import: brain kg import <folder>, or set [kg] import_root.", code=1)
+        step("Find the graphs", f"folders with nodes.jsonl under {root.as_posix()}"
+             + (f", only {', '.join(a.only)}" if a.only else ""), lane="knowledge")
+        try:
+            r = kg.import_graphs(brain, root, a.only)
+        except FileNotFoundError as e:
+            raise BrainError(str(e), code=1) from e
+        step("Keep the skeleton", f"{len(r['dropped_types'])} node type(s) left out ([kg] import_drop_types)", "info",
+             lane="knowledge")
+        for name, g in r["graphs"].items():
+            step(f"Copy {name}", f"{g['kept']} of {g['nodes']} nodes, {g['triples']} triples", lane="knowledge")
+        step("Join the graphs", f"{r['bridges']} bridge triple(s)", lane="knowledge")
+        step("Save", f"{r['triples']} external triples, trust system; notes and memory untouched", lane="knowledge")
+        thinking.outcome(f"{r['triples']} external triples")
+        print(f"Imported {r['triples']} triples from {len(r['graphs'])} graph(s) ({r['bridges']} bridges) as kind "
+              "external, trust system. Import again to refresh them.")
+        for name, g in r["graphs"].items():
+            print(f"  {name}: {g['kept']}/{g['nodes']} nodes → {g['triples']} triples")
     elif a.sub == "export":
         print(f"Wrote {kg.export(brain, Path(a.path))} triples to {a.path} (ai-knowledge-graph's JSON shape).")
     elif a.sub == "drive":
@@ -579,6 +600,9 @@ def build_parser() -> argparse.ArgumentParser:
     q = kgs.add_parser("suggest", help="gaps the graph sees"); q.add_argument("--max", type=int, default=15)
     q = kgs.add_parser("remember", help="fold a conversation turn into the graph (for agents without hooks)")
     q.add_argument("--prompt", help="the owner's message, verbatim"); q.add_argument("--summary"); q.add_argument("--session")
+    q = kgs.add_parser("import", help="copy the skeleton of graphs kept outside the vault (nodes.jsonl/edges.jsonl)")
+    q.add_argument("path", nargs="?", help="folder holding one folder per graph; default [kg] import_root")
+    q.add_argument("--only", nargs="+", help="only these graph folders")
     q = kgs.add_parser("export", help="write the graph as JSON for ai-knowledge-graph's tools"); q.add_argument("path")
     q = kgs.add_parser("drive", help="map every folder and file under the platform root ([drive] root)")
     q.add_argument("--full", action="store_true", help="read every folder again, not only the ones that changed")

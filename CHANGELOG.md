@@ -19,6 +19,14 @@ Version 4.6.0, milestones M1 (new rules and task ids) and M2 (docs match the cod
 - Task ids (FR-10 to FR-13, ADR-25): `brain assign` adds ` · id:t3fa9` to the line it assigns; `brain assigned` shows it; `brain report` takes an id or a position; the MCP tool `brain_report` takes `id` or `number`. `[assistant] id_key`, `id_prefix`, `id_length`. A task with no id works as before.
 - `tests/test_rules.py`, `tests/test_task_ids.py`, `tests/test_golden_45.py` (output equal to 4.5.0's once the id is taken out).
 
+### Added · thinking (ADR-31)
+- Every data flow shows its processing steps while it runs ([docs/thinking.md](docs/thinking.md)): what the brain is doing, what it decided and why (G1's reach and its reason, the rules a check ran, the graph walk of a recall, the task a report found…). A step never holds a note's text or the owner's words.
+- `brain --think <command>` (or `BRAIN_THINK=1`, or `[thinking] show = true`) shows the steps live on stderr; stdout is unchanged.
+- `brain thinking [--last n] [--flow …] [--follow] [--json]` replays the thinking log, kept outside the brain in the user's state folder (`BRAIN_STATE_DIR`, `~/.local/state/brain`, `%LOCALAPPDATA%\brain`).
+- Agent tools and the MCP server hand the steps to the agent: live as `notifications/progress` when the client sends a `progressToken`, and as a second content part `<brain-thinking>` in every tool result. `brain_mcp.py --no-think` or `[thinking] agents = false` turns it off.
+- The dashboard has a live **Thinking** panel (`/api/thinking`, every 2 seconds).
+- `[thinking]` in `defaults.toml`; `gates.explain()`; `tests/test_thinking.py`.
+
 ### Added · milestone M2
 - `bin/update_brain.py` reminds, after every run that does not fail (FR-18, ADR-26): the files your brain tracks that the standard once deleted and no longer has (grouped by folder), and the `version` line of `brain.toml` when it differs from the new version. It never edits or deletes anything.
 - `tests/test_repo_hygiene.py` (FR-17, NFR-03, ADR-29): the removed platform's word appears only in history files, `docs/migration.md` points nowhere removed, and `tools/brain/`, `bin/` and `integrations/` import only the standard library.

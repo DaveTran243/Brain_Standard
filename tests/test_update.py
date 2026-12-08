@@ -16,6 +16,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+# The thinking log lives in the user's state folder; tests keep theirs in a folder of their own.
+os.environ.setdefault("BRAIN_STATE_DIR", tempfile.mkdtemp(prefix="brain-state-tests-"))
+
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("update_brain", REPO / "bin/update_brain.py")
 ub = importlib.util.module_from_spec(spec)

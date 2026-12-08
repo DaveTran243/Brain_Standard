@@ -17,7 +17,10 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
+
+from . import thinking
 
 PACKAGE_DIR = "tools"
 TIMEOUT_SECONDS = 120
@@ -239,20 +242,67 @@ def locate(start=None) -> tuple[Path, Path] | None:
     return (root, home) if root else None
 
 
-def _exec(root: Path, argv: list[str], home: Path | None = None) -> tuple[int | None, str]:
-    """Run one brain command as an agent: (exit code, output), or (None, 'ERROR: …') when it could not be run."""
-    env = {**os.environ, "BRAIN_ACTOR": "agent", "PYTHONPATH": str(Path(root) / PACKAGE_DIR)}
+def _exec(root: Path, argv: list[str], home: Path | None = None, think: bool = False, on_event=None,
+          events: list | None = None) -> tuple[int | None, str]:
+    """Run one brain command as an agent: (exit code, output), or (None, 'ERROR: …') when it could not be run.
+
+    With think, the command runs with BRAIN_THINK=agent: each processing step arrives on stderr as it happens, is taken
+    out of the output, handed to on_event at once (live progress) and collected in events (the <brain-thinking>
+    block). Without it the steps are never shown (BRAIN_THINK=0), so the output is the command's own."""
+    env = {**os.environ, "BRAIN_ACTOR": "agent", "PYTHONPATH": str(Path(root) / PACKAGE_DIR),
+           thinking.ENV: "agent" if think else "0"}
+    cmd = [sys.executable, "-m", "brain", "--root", str(home or root), *argv]
+    if not think:
+        try:
+            r = subprocess.run(cmd, cwd=str(root), env=env, capture_output=True, text=True, encoding="utf-8",
+                               timeout=TIMEOUT_SECONDS)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return None, f"ERROR: could not run brain: {type(e).__name__}: {e}"
+        return r.returncode, "\n".join(s for s in (r.stdout.strip(), r.stderr.strip()) if s)
+    got = events if events is not None else []
+    out, rest = [], []
     try:
-        r = subprocess.run([sys.executable, "-m", "brain", "--root", str(home or root), *argv], cwd=str(root), env=env,
-                           capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT_SECONDS)
-    except (OSError, subprocess.TimeoutExpired) as e:
+        proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                encoding="utf-8")
+    except OSError as e:
         return None, f"ERROR: could not run brain: {type(e).__name__}: {e}"
-    return r.returncode, "\n".join(s for s in (r.stdout.strip(), r.stderr.strip()) if s)
+
+    def pump_err():
+        for line in proc.stderr:
+            line = line.rstrip("\n")
+            found, other = thinking.split_agent(line)
+            for ev in found:
+                got.append(ev)
+                if on_event is not None:
+                    try:
+                        on_event(ev)
+                    except Exception:  # noqa: BLE001 - a broken progress channel never fails the tool
+                        pass
+            if other:
+                rest.append(other)
+
+    def pump_out():
+        out.append(proc.stdout.read())
+
+    threads = [threading.Thread(target=pump_err, daemon=True), threading.Thread(target=pump_out, daemon=True)]
+    for t in threads:
+        t.start()
+    try:
+        code = proc.wait(timeout=TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as e:
+        proc.kill()
+        return None, f"ERROR: could not run brain: {type(e).__name__}: {e}"
+    for t in threads:
+        t.join(timeout=5)
+    for stream in (proc.stdout, proc.stderr):
+        stream.close()
+    return code, "\n".join(s for s in ("".join(out).strip(), "\n".join(rest).strip()) if s)
 
 
-def run(root: Path, argv: list[str], home: Path | None = None) -> str:
+def run(root: Path, argv: list[str], home: Path | None = None, think: bool = False, on_event=None,
+        events: list | None = None) -> str:
     """Run one brain command as an agent."""
-    code, out = _exec(root, argv, home)
+    code, out = _exec(root, argv, home, think, on_event, events)
     return f"[exit code {code}]\n{out}" if code else out
 
 
@@ -271,7 +321,22 @@ FILE_OUTSIDE = ("ERROR: 'file' must be a file inside the brain; paths outside it
                 "refused.")
 
 
-def call(root: Path, name: str, args: dict | None = None, home: Path | None = None) -> str:
+def call(root: Path, name: str, args: dict | None = None, home: Path | None = None, think: bool = False,
+         on_event=None) -> str:
+    """Run one tool. With think, the result ends with a <brain-thinking> block: the steps the brain went through."""
+    text, events = call_full(root, name, args, home, think, on_event)
+    return text + ("\n\n" + thinking.block(events) if events else "")
+
+
+def call_full(root: Path, name: str, args: dict | None = None, home: Path | None = None, think: bool = False,
+              on_event=None) -> tuple[str, list[dict]]:
+    """(the tool's result, the thinking events of the run). Adapters that can show the steps apart, such as the MCP
+    server, use this; the events are empty unless think is on."""
+    events: list[dict] = []
+    return _call(root, name, args, home, think, on_event, events), events
+
+
+def _call(root: Path, name: str, args: dict | None, home: Path | None, think: bool, on_event, events: list) -> str:
     tool = BY_NAME.get(name)
     if tool is None:
         return f"ERROR: unknown tool {name}"
@@ -280,18 +345,18 @@ def call(root: Path, name: str, args: dict | None = None, home: Path | None = No
         text = record_text(args)
         if text is None and _s(args, "file"):
             f = inside_brain(home or root, _s(args, "file"))
-            return run(root, ["submit", str(f)], home) if f else FILE_OUTSIDE
+            return run(root, ["submit", str(f)], home, think, on_event, events) if f else FILE_OUTSIDE
         if text is None:
             return "ERROR: give 'claim' with the record fields, the whole 'record', or a 'file'."
         slug = re.sub(r"[^\w-]+", "-", _s(args, "name") or _s(args, "claim") or "record").strip("-")[:60] or "record"
         with tempfile.TemporaryDirectory(prefix="brain-submit-") as tmp:   # outside the vault
             p = Path(tmp) / f"{slug}.md"
             p.write_text(text, encoding="utf-8", newline="\n")
-            return run(root, ["submit", str(p)], home)
+            return run(root, ["submit", str(p)], home, think, on_event, events)
     argv = tool["argv"](args)
     if isinstance(argv, str):
         return argv
-    code, out = _exec(root, argv, home)
+    code, out = _exec(root, argv, home, think, on_event, events)
     if code is None:                       # brain could not run: the line is ours, it holds no text from a note
         return out
     if not tool.get("data"):

@@ -32,6 +32,10 @@ There is no tool to assign work, add a label or edit a list file. Every call run
 
 The server sends `instructions` at `initialize` (recall first, capture the owner's words verbatim, submit facts through G1, remember and close the turn), so clients that pass server instructions to the model get the protocol without any other setup.
 
+## The brain's thinking
+
+Every tool result has the command's output as its first content part and, unless the server runs with `--no-think` or the brain sets `[thinking] agents = false`, a second part `<brain-thinking>`: the steps the brain went through (gate G1 and its reason, the rules a check ran, the graph walk…). When the client sends a `progressToken` with `tools/call`, each step also arrives live as a `notifications/progress` message. See [docs/thinking.md](../../docs/thinking.md).
+
 ## Client configuration
 
 Replace `/path/to/brain` with the repository path, and `python` with `python3` on macOS and Linux. Most clients use the same `mcpServers` JSON block:

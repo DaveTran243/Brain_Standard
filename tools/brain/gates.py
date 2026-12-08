@@ -36,6 +36,25 @@ def reach(grade: str, gates: dict) -> str:
     return LITERATURE
 
 
+def explain(grade: str, gates: dict) -> str:
+    """Why G1 gives a grade the reach it gives, in one line: the step a flow shows when it decides."""
+    parsed = parse_grade(grade, gates)
+    if parsed is None:
+        return f"the grade must be {grade_format(gates)}"
+    source, credibility = parsed
+    if source in gates["reject_sources"]:
+        return f"source {source} is listed in reject_sources: never trusted, logged and kept out of the Inbox"
+    if credibility in gates["reject_credibility"]:
+        return f"credibility {credibility} is listed in reject_credibility: judged improbable, logged and kept out"
+    if source in gates["fleeting_only_sources"]:
+        return f"source {source} can only reach fleeting: labelled {gates['unverified_label']} until it is checked"
+    if source in gates["literature_sources"] and credibility in gates["card_credibility"]:
+        return (f"source {source} passes G2 and credibility {credibility} passes G4: it may go as far as a flashcard")
+    if source in gates["literature_sources"]:
+        return f"source {source} passes G2, credibility {credibility} is below G3/G4: literature at most"
+    return f"source {source} with credibility {credibility}: literature at most"
+
+
 def missing_fields(fm: dict, gates: dict) -> list[str]:
     return [k for k in gates["required_fields"] if not fm.get(k)]
 

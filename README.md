@@ -99,6 +99,7 @@ The three lanes exchange items through 7 links, I1–I7, described in [docs/flow
 | `docs/execution-layer.md` | The execution layer: boards, milestones, owners |
 | `docs/architecture.md` | The DAB, the system architecture in arc42 form: modules, runtime, the assistant loop, the knowledge graph, decisions, risks, the retrieval layer design |
 | `docs/knowledge-graph.md` | The knowledge graph: read before a turn, remembered after, trust on every fact |
+| `docs/thinking.md` | Thinking: every flow shows its processing steps, in the terminal, to any AI through its tools, and live on the dashboard |
 | `docs/dashboard.md` | `brain dashboard`: a read-only page on 127.0.0.1 with the brain's four golden signals, the rules broken with the command that fixes each, projects, activity, knowledge |
 | `docs/platform-map.md` | The platform root and its map: where everything is, read before the disk, updated after every write (off by default) |
 | `docs/integrations.md` | Agent and automation platforms and how each reaches the brain |
@@ -108,7 +109,7 @@ The three lanes exchange items through 7 links, I1–I7, described in [docs/flow
 | `vault/` | Folder layout and templates to start a new brain |
 | `vault/AGENTS.md` | Rules for agents working in the repository |
 | `brain.toml` | The brain's own settings; only what differs from the defaults |
-| `tools/brain/` | The `brain` package: `config`, `notes`, `gates`, `intake`, `checks`, `metrics`, `assistant`, `guard`, `kgcore`, `kg`, `agent_tools`, `migrate`, `cli` |
+| `tools/brain/` | The `brain` package: `config`, `notes`, `gates`, `intake`, `checks`, `metrics`, `assistant`, `guard`, `kgcore`, `kg`, `agent_tools`, `thinking`, `migrate`, `cli` |
 | `tools/brain/defaults.toml` | Every parameter with its default value |
 | `bin/brain`, `bin/brain.cmd` | Run the CLI without installing anything |
 | `integrations/` | One thin adapter per platform: `mcp/` (MCP server for any client), `claude-code/` (hooks and write guard) |
@@ -159,6 +160,8 @@ The image runs as an unprivileged user (uid 10001), not root. On Linux pass `--u
 | `brain eval [--k n] [--compare] [--json]` | Measure search on your own questions in `vault/_eval/questions.md`: recall@k and MRR. `--compare` also measures the optional recency and link signals. |
 | `brain read <path> [--from n] [--lines n]` | Read one note with numbered lines, to cite as `path:line`. Never outside the vault. |
 | `brain cite-check [file] [--text "…"]` | Check every `path:line` citation in an answer: the note, the line, and any quote after it. |
+| `brain --think <command>` | Show each processing step of the command as the brain works: what it decided and why. See [docs/thinking.md](docs/thinking.md). |
+| `brain thinking [--last n] [--flow …] [--gate G1–G4] [--lane …] [--follow]` | Replay how recent flows were processed, step by step, by you or an agent; only those through one gate or lane. |
 | `brain hook prompt\|stop` | Turn hooks for Claude Code: read the graph before, remember after. |
 | `bin/update-brain.ps1` · `bin/update_brain.py` | Update your brain from the standard, run its tests on your machine (rolled back if they fail), check, index, connect Claude Desktop and Claude Code, commit; `-RegisterTask` runs it weekly. See docs/getting-started.md, section 11. |
 | `brain migrate [--dry-run]` | Convert a 3.0 brain to the 4.0 names, and the assignment labels of older brains to the current label, once. |

@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import assistant, checks, notes
+from . import assistant, checks, notes, thinking
 from .config import Brain, defaults, open_brain
 
 SCHEMA = 1
@@ -251,6 +251,14 @@ def collect(brain: Brain, slug: str = "main", days: int | None = None) -> dict:
     }
 
 
+def thinking_feed(brain: Brain, last: int = 15) -> dict:
+    """The newest flows of the thinking log, newest first, for the live Thinking panel (docs/thinking.md). A step holds
+    what the brain decided, never the text of a note, so the page still shows no note content."""
+    every = thinking.read_log(brain.root, brain.cfg)
+    runs = every[-max(1, min(int(last), 100)):]
+    return {"schema": 1, "at": brain.now.isoformat(), "runs": list(reversed(runs)), "map": thinking.flow_map(every)}
+
+
 def _kg_stats(brain: Brain):
     if not brain.cfg["kg"]["enabled"] or not brain.path("kg_triples").is_file():
         return None
@@ -346,6 +354,12 @@ def make_handler(state: State):
                     self._json(404, {"error": f"no brain {slug}", "brains": list(state.homes)})
                 else:
                     self._json(200, data)
+            elif url.path == "/api/thinking":
+                slug = (parse_qs(url.query).get("brain") or ["main"])[0]
+                if slug not in state.homes:
+                    self._json(404, {"error": f"no brain {slug}", "brains": list(state.homes)})
+                else:
+                    self._json(200, thinking_feed(state._open(slug)))
             elif url.path == "/api/brains":
                 self._json(200, state.list())
             elif url.path == "/healthz":

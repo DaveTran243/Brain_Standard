@@ -38,6 +38,49 @@ def _notes(brain: Brain, key: str):
         yield p, fm, body
 
 
+# Which trust gate and which lane each rule family belongs to (the thinking steps of brain check, docs/thinking.md).
+RULE_GATE = {"G1": "G1", "G2": "G2", "G3": "G3", "G4": "G4"}
+RULE_LANE = {"G1": "inbox", "G2": "knowledge", "G3": "knowledge", "G4": "knowledge", "KN": "knowledge",
+             "VD": "knowledge", "KG": "knowledge", "AC": "action", "EX": "action", "AS": "action", "JD": "files"}
+
+
+def family(finding: str) -> str:
+    """The family of a finding: 'G1' for 'G1-02 · …', 'other' when it has no code."""
+    return finding.split(" · ", 1)[0].split("-", 1)[0] if " · " in finding else "other"
+
+
+def coverage(brain: Brain) -> dict[str, str]:
+    """What each gate and lane holds that brain check looks at, as a short phrase per G1–G4 and per lane."""
+    prefix, g = brain.cfg["files"]["template_prefix"], brain.gates
+
+    def fms(key):
+        return [notes.frontmatter(notes.read(p))[0] for p in notes.list_notes(brain.path(key), prefix)]
+
+    agent, lit, perm, flt, proj = (fms(k) for k in ("inbox_agent", "literature", "permanent", "fleeting", "projects"))
+    graded_lit = sum(1 for fm in lit if fm.get("grade"))
+    graded_perm = sum(1 for fm in perm if fm.get("grade"))
+    cards = 0
+    if rule_on(brain, "g4_cards"):
+        for key in brain.cfg["checks"]["card_lanes"]:
+            cards += sum(1 for fm in fms(key) if str(fm.get("cards", "")).isdigit() and int(fm["cards"]) > 0)
+    na = brain.path("next_actions")
+    open_na = len(re.findall(r"^\s*- \[ \]", notes.read(na), flags=re.M)) if na.is_file() else 0
+    inbox = len(notes.dated_lines(brain.path("inbox")))
+    jd = len(drive.jd_entries(brain)) if rule_on(brain, "jd_index") else None
+    return {
+        "G1": f"{len(agent)} agent item(s) in the Inbox: full source record, a grade that is not rejected",
+        "G2": f"{graded_lit} graded literature note(s): source {gates.span(g['literature_sources'])}, an archived copy",
+        "G3": f"{graded_perm} graded permanent note(s): credibility {gates.span(g['permanent_credibility'])}",
+        "G4": (f"{cards} note(s) with cards: credibility {gates.span(g['card_credibility'])}, not past valid_until"
+               if rule_on(brain, "g4_cards") else "switched off in [checks] g4_cards"),
+        "inbox": f"{inbox} dated line(s), {len(agent)} agent item(s)",
+        "action": f"{len(proj)} project(s), {open_na} open next action(s), assignments",
+        "knowledge": f"{len(flt)} fleeting, {len(lit)} literature, {len(perm)} permanent note(s), the knowledge graph",
+        "files": (f"{jd} Johnny Decimal index line(s) against the folders" if jd is not None
+                  else "switched off in [checks] jd_index"),
+    }
+
+
 def check(brain: Brain) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []

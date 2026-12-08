@@ -212,3 +212,16 @@ max_predicate_words = 3
 suggest_min_degree = 4
 suggest_hubs = 25
 suggest_min_chats = 3
+
+[thinking]
+# Thinking (tools/brain/thinking.py, docs/thinking.md, ADR-31): every data flow shows each processing step as it runs.
+# A step says what the brain decided and why (counts, paths, grades, levels), never the text of a note.
+show = false                        # show the steps live on stderr for every command (or: brain --think …, BRAIN_THINK=1)
+log = true                          # keep each finished flow in log_file, for brain thinking and the dashboard
+log_file = ""                       # empty: the user's state folder (BRAIN_STATE_DIR, ~/.local/state/brain, LOCALAPPDATA\brain),
+                                    # outside the brain, so a read command still writes nothing to it; else a path
+                                    # relative to the folder that holds brain.toml (e.g. ".brain/thinking.jsonl")
+log_max_events = 2000               # flows kept in the log; older ones are dropped
+max_value_chars = 60                # a value shown in a step is cut to this many characters (TM-02)
+replay_runs = 10                    # flows brain thinking shows by default
+agents = true                       # the agent tools and the MCP server hand the steps to the agent (BRAIN_THINK=agent)

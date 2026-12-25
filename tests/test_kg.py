@@ -83,6 +83,46 @@ class GraphTest(BrainTestCase):
         self.assertEqual(self.run_brain("kg", "export", str(self.tmp / "g.json"))[0], 0)
         self.assertTrue(json.loads((self.tmp / "g.json").read_text(encoding="utf-8"))[0]["subject"])
 
+    def test_import_external_graphs(self):
+        root = self.tmp / "ext"
+        for g, nodes, edges in [
+                ("31-text", [{"id": "project:1", "type": "project", "label": "Brain_Standard"},
+                             {"id": "chat:1", "type": "chat", "label": "KV cache talk"},
+                             {"id": "msg:1", "type": "msg_h", "label": "Dave: hi"},
+                             {"id": "file:a/README.md", "type": "file", "label": "README.md"}],
+                 [{"s": "project:1", "p": "has chat", "o": "chat:1"}, {"s": "chat:1", "p": "has message", "o": "msg:1"},
+                  {"s": "chat:1", "p": "touches", "o": "file:a/README.md"}]),
+                ("32-code", [{"id": "repo:bs", "type": "repo", "label": "Brain_Standard repo"},
+                             {"id": "file:b/README.md", "type": "file_doc", "label": "README.md"}],
+                 [{"s": "repo:bs", "p": "contains", "o": "file:b/README.md"}])]:
+            (root / g).mkdir(parents=True)
+            (root / g / "nodes.jsonl").write_text("".join(json.dumps(n) + "\n" for n in nodes), encoding="utf-8")
+            (root / g / "edges.jsonl").write_text("".join(json.dumps(e) + "\n" for e in edges), encoding="utf-8")
+        (root / "30.90-bridges").mkdir()
+        (root / "30.90-bridges" / "bridges.jsonl").write_text(json.dumps(
+            {"a": {"kg": "31-text", "id": "project:1"}, "b": {"kg": "32-code", "id": "repo:bs"}, "p": "same entity"}) + "\n",
+            encoding="utf-8")
+        self.run_brain("kg", "build")
+        code, out = self.run_brain("kg", "import", str(root))
+        self.assertEqual(code, 0, out)
+        ext = [t for t in kg.load(self.brain()) if t["kind"] == "external"]
+        spo = {(t["s"], t["p"], t["o"]) for t in ext}
+        self.assertIn(("Brain_Standard", "has chat", "KV cache talk"), spo)
+        self.assertIn(("Brain_Standard", "same entity", "Brain_Standard repo"), spo)
+        self.assertIn(("KV cache talk", "touches", "README.md (a/README.md)"), spo)   # same label, told apart
+        self.assertFalse(any("Dave: hi" in (t["s"], t["o"]) for t in ext))          # messages stay out
+        self.assertEqual({t["trust"] for t in ext}, {"system"})
+        n = len(ext)
+        self.run_brain("kg", "import", str(root))                                    # again: replaced, not doubled
+        self.run_brain("kg", "build", "--full")                                      # a rebuild keeps them
+        after = kg.load(self.brain())
+        self.assertEqual(len([t for t in after if t["kind"] == "external"]), n)
+        self.assertTrue(any(t["kind"] == "note" for t in after))
+        self.assertFalse(any(t["kind"] == "inferred" and "README" in t["s"] for t in after))
+        self.assertIn("31-text", json.loads((self.brain().path("kg_state")).read_text(encoding="utf-8"))["imports"])
+        self.assertIn("Brain_Standard → has chat → KV cache talk", self.run_brain("kg", "ask", "Brain_Standard")[1])
+        self.assertEqual(self.run_brain("kg", "import", str(self.tmp / "none"))[0], 1)
+
     def hook(self, event: str, payload: dict) -> str:
         out = io.StringIO()
         with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))), \

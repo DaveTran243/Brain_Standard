@@ -7,6 +7,7 @@ Versions are x.y.z: x goes up when the main flow changes shape or a migration is
 Version 4.6.0, milestones M1 (new rules and task ids) and M2 (docs match the code, the single-platform plugin removed). Mechanisms are added, the flow is unchanged. One thing to do if you used the removed plugin: see Removed.
 
 ### Added
+- `brain kg import <folder>` (docs/knowledge-graph.md 7.1): copies the skeleton of graphs kept outside the vault (`nodes.jsonl`, `edges.jsonl`, `bridges.jsonl`) into the knowledge graph as kind `external`, trust `system`. A build keeps them and never infers from them; importing again replaces them. `[kg] import_root`, `import_drop_types`, `import_max_label`.
 - Nine new rules, all warnings, never errors, each after the older ones (FR-01 to FR-09; DAB 8.4, ADR-22):
   - `G4-01`, `G4-02` (FR-01): a literature or permanent note with `cards` above 0 and a `grade` needs credibility 1–2 and must not be past `valid_until`.
   - `JD-01`, `JD-02` (FR-02): the Johnny Decimal index and the folders agree. The index is read with `drive.jd_entries()`; lines under a "format" heading are examples; the template vault raises nothing (ADR-23).

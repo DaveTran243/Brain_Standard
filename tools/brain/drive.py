@@ -186,10 +186,11 @@ def jd_entries(brain: Brain) -> list[dict]:
     f = brain.vault / rel if rel else None
     if not f or not f.is_file():
         return []
+    examples = [w.lower() for w in settings(brain).get("jd_example_headings", ["format"])]
     out, live = [], True
     for line in notes.read(f).splitlines():
         if line.startswith("#"):
-            live = "format" not in line.lower()      # the template's "Line format" example is not a real number
+            live = not any(w in line.lower() for w in examples)   # the template's "Line format" example is not a real number
             continue
         m = JD_LINE.match(line.strip())
         if not (live and m):
@@ -204,7 +205,7 @@ def jd_entries(brain: Brain) -> list[dict]:
             loc = Path(fields["location"])
             paths.append(_key(loc if loc.is_absolute() else brain.vault / loc))
         paths += [_key(p.rstrip(".")) for p in PATH_IN_TEXT.findall(fields.get("note", ""))]
-        out.append({"id": m.group(1), "name": m.group(2).strip(), "fields": fields, "paths": paths})
+        out.append({"id": m.group(1), "name": m.group(2).strip(), "fields": fields, "paths": paths, "line": line.strip()})
     return out
 
 

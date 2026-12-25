@@ -4,14 +4,64 @@ Versions are x.y.z: x goes up when the main flow changes shape or a migration is
 
 ## Unreleased
 
+Version 4.6.0, milestones M1 (new rules and task ids) and M2 (docs match the code, the single-platform plugin removed). Mechanisms are added, the flow is unchanged. One thing to do if you used the removed plugin: see Removed.
+
+### Added
+- Nine new rules, all warnings, never errors, each after the older ones (FR-01 to FR-09; DAB 8.4, ADR-22):
+  - `G4-01`, `G4-02` (FR-01): a literature or permanent note with `cards` above 0 and a `grade` needs credibility 1–2 and must not be past `valid_until`.
+  - `JD-01`, `JD-02` (FR-02): the Johnny Decimal index and the folders agree. The index is read with `drive.jd_entries()`; lines under a "format" heading are examples; the template vault raises nothing (ADR-23).
+  - `FM-01` (FR-03): frontmatter that opens with `---` and never closes.
+  - `VD-02`, `EX-04` (FR-04): a `valid_until` or an active project's `due` that is not a date.
+  - `VR-01` (FR-05): the first number of `version` in `brain.toml` differs from the CLI's. The message says to set the `version` line in `brain.toml`.
+  - `AS-03` (FR-10): two next actions with the same id, or an id of digits only.
+- `Note:` lines after the result of `brain check` (FR-06, ADR-24): `VR-02` when the second version number differs, and `CK-01`, one line naming the `[checks]` switches that are turned off, so a rule cannot be switched off unseen (TM-01). A note is not a warning and does not change the exit code; `brain turn` and the dashboard do not show it.
+- `[checks]` in `defaults.toml` (FR-08): one on/off key per rule, all on by default, and the lists `card_lanes`, `frontmatter_lanes`, `valid_until_lanes`; `[drive] jd_example_headings`; `[johnny_decimal] closed_mark`.
+- Task ids (FR-10 to FR-13, ADR-25): `brain assign` adds ` · id:t3fa9` to the line it assigns; `brain assigned` shows it; `brain report` takes an id or a position; the MCP tool `brain_report` takes `id` or `number`. `[assistant] id_key`, `id_prefix`, `id_length`. A task with no id works as before.
+- `tests/test_rules.py`, `tests/test_task_ids.py`, `tests/test_golden_45.py` (output equal to 4.5.0's once the id is taken out).
+
+### Added · thinking (ADR-31)
+- Every data flow shows its processing steps while it runs ([docs/thinking.md](docs/thinking.md)): what the brain is doing, what it decided and why (G1's reach and its reason, the rules a check ran, the graph walk of a recall, the task a report found…). A step never holds a note's text or the owner's words.
+- `brain --think <command>` (or `BRAIN_THINK=1`, or `[thinking] show = true`) shows the steps live on stderr; stdout is unchanged.
+- `brain thinking [--last n] [--flow …] [--follow] [--json]` replays the thinking log, kept outside the brain in the user's state folder (`BRAIN_STATE_DIR`, `~/.local/state/brain`, `%LOCALAPPDATA%\brain`).
+- Agent tools and the MCP server hand the steps to the agent: live as `notifications/progress` when the client sends a `progressToken`, and as a second content part `<brain-thinking>` in every tool result. `brain_mcp.py --no-think` or `[thinking] agents = false` turns it off.
+- The dashboard has a live **Thinking** panel and a **Flow map** of the Inbox, gates G1–G4 and the three lanes that lights the gate or lane data is going through (`/api/thinking`, every 2 seconds).
+- Steps carry the trust gate (`G1`–`G4`) and the lane (`inbox`, `action`, `knowledge`, `files`) they belong to. `submit` shows G2, G3 and G4 one by one after G1; `check` always shows one step per gate and per lane, with what it holds and what it found; `brain thinking --gate G1` and `--lane knowledge` filter the log.
+- `[thinking]` in `defaults.toml`; `gates.explain()`, `gates.later()`, `checks.coverage()`; `tests/test_thinking.py`.
+
+### Added · milestone M2
+- `bin/update_brain.py` reminds, after every run that does not fail (FR-18, ADR-26): the files your brain tracks that the standard once deleted and no longer has (grouped by folder), and the `version` line of `brain.toml` when it differs from the new version. It never edits or deletes anything.
+- `tests/test_repo_hygiene.py` (FR-17, NFR-03, ADR-29): the removed platform's word appears only in history files, `docs/migration.md` points nowhere removed, and `tools/brain/`, `bin/` and `integrations/` import only the standard library.
+- `tests/test_agent_tools.py`, `tests/test_guard.py`: the shared tools, the guard and the Claude Code hook (they replace the plugin's test).
+- `[checks] max_value_chars = 40` (TM-02).
+- `brain report --id=<id>` for an id that starts with `-` (BUG-01).
+- `docs/architecture.md` section 12.0 says what the retrieval layer is in the code, and ADR-26, ADR-29, ADR-30 are added.
+
+### Changed
+- Agent tools (ADR-30, TM-14): every tool declares `writes`, and the MCP `readOnlyHint` is "not `writes`", so `brain_submit` and `brain_report` are no longer labelled read-only. `brain_mcp.py --read-only` keeps its name and tool set and is documented as the suggest level. `brain_submit`'s `file` must resolve to a file inside the brain.
+- `brain_check` and `brain_weekly` return their text inside `<brain-data>`, also when `check` exits 1 (TM-02). A value from a note repeated in a finding is cut to 40 characters and loses control characters.
+- `brain report` refuses, writing nothing, when more than one open next action carries the id (TM-06, exit code 2).
+- CK-01 also names a lane list emptied to `[]` and `[drive] jd_index = ""` (TM-01).
+- JD-01, JD-02 and `brain read` no longer stop on a link loop on Python 3.11 (TM-03).
+- Docs, `vault/AGENTS.md` and the examples are in line with the code: the label is `@agent`, example paths are generic, and the document describing the architecture matches the rules, settings and tests of 4.6.0.
+
+### Removed
+- `integrations/javis/`, its test and the `[assistant.plugin]` settings (FR-14 to FR-16, RK-14). The plugin was an adapter for one agent platform that registered the agent tools and ran its own copy of the write guard on that platform's file tools. Migration: register `integrations/mcp/brain_mcp.py` with that platform as an MCP server instead (see `docs/integrations.md`); remove `[assistant.plugin]` from your `brain.toml` if you set it. The write guard stays for Claude Code only.
+
+### Changed
+- `drive.jd_entries()` reads the example headings from `[drive] jd_example_headings` (default `["format"]`, so nothing changes) and each entry now carries its `line`.
+
 ### Added · the script library (ADR-21)
 - `tools/brain/scripts.py` and `brain script add | save | list | topics | sync | move | graph`: every script an AI generates is saved in `vault/Code/52 Scripts/` (`[paths] scripts`), one topic per Johnny Decimal ID (its JDex line written first), one file per operating system `<name>.<os>.<ext>` for `linux`, `rhel`, `macos` and `windows` (or `any`), and a manifest `<name>.md` with purpose, generated_by, generated_on, the owner's request, `not_applicable` and the Variants table. Topic from `--topic` or keywords (`52.99 unsorted` otherwise); OS from the extension and the commands used.
 - `vault/_log/scripts.md`: every variant added, replaced or changed, with its sha256.
 - `brain check` rules SC-01 to SC-08: no manifest, bad name or nesting, a required OS without a variant or reason, a topic without its JDex line, a file changed without a record, no purpose or shebang, a command its OS lacks by default (`[scripts.os.<os>] avoid`), still unsorted.
 - `brain hook script`: a Claude Code `PostToolUse` hook that files every script the agent writes, anywhere, and tells it which variants are still missing.
-- MCP tools `brain_script_save` (safe) and `brain_scripts` (readonly); the MCP instructions, the Javis manifest and `vault/AGENTS.md` (section "Scripts") ask every agent to save each script, one variant per OS.
+- MCP tools `brain_script_save` (safe) and `brain_scripts` (readonly); the MCP instructions and `vault/AGENTS.md` (section "Scripts") ask every agent to save each script, one variant per OS.
 - The code graph: `kg` reads every script as a document of kind `script` (in topic, purpose, runs on, calls on <os>, imports, not for), by rules, with trust `system`.
 - `[scripts]` in `defaults.toml` (topics with keywords, OS tables with extensions, `avoid` and `detect` lists); `docs/script-library.md`; `docs/research/code-knowledge-graphs.md`, a survey of knowledge graphs for code compared with the brain's; `tests/test_scripts.py`.
+
+## 4.5.0 · 29/11/2026
+
+Search (milestones M1 and M2 of the search round), one command to update a brain from the standard, and a hardened release. Minor version: mechanisms are added, the flow is unchanged; nothing to migrate.
 
 ### Added · updating a brain automatically
 - `bin/update_brain.py` (standard library) and its PowerShell wrapper `bin/update-brain.ps1`: one command updates a personal brain from the standard.

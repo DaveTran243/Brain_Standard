@@ -14,6 +14,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 
+# The thinking log lives in the user's state folder; tests keep theirs in a folder of their own.
+os.environ.setdefault("BRAIN_STATE_DIR", tempfile.mkdtemp(prefix="brain-state-tests-"))
+
 from brain import notes  # noqa: E402
 from brain.config import defaults  # noqa: E402
 from brain.cli import main  # noqa: E402

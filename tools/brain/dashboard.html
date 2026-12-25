@@ -72,6 +72,36 @@ tr:last-child td { border-bottom: 0; }
 @media (max-width: 700px) { .timeline li { grid-template-columns: 110px minmax(0, 1fr); } .timeline .s { grid-column: 1 / -1; } }
 .banner { background: color-mix(in srgb, var(--warn) 14%, var(--panel)); border: 1px solid var(--warn);
   border-radius: 8px; padding: 8px 12px; display: none; }
+.think { list-style: none; margin: 0; padding: 0; }
+.think > li { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.think > li:last-child { border-bottom: 0; }
+.think summary { cursor: pointer; display: grid; grid-template-columns: 18px 150px 110px 110px minmax(0, 1fr); gap: 8px;
+  font-size: 13px; align-items: baseline; }
+.think summary .d { white-space: nowrap; }
+.think summary .o { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.think ol { margin: 6px 0 2px 26px; padding: 0; font-size: 13px; }
+.think ol li { padding: 2px 0; }
+.think .d { color: var(--muted); }
+.think .ok { color: var(--ok); } .think .warn { color: var(--warn); } .think .fail { color: var(--fail); } .think .info { color: var(--accent); }
+.think li.new { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--accent) 16%, transparent); } to { background: transparent; } }
+.live { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-left: 6px;
+  vertical-align: middle; animation: pulse 2s infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (max-width: 700px) { .think summary { grid-template-columns: 18px 1fr 80px; } .think summary .o, .think summary .t { display: none; } }
+.flowmap svg { width: 100%; display: block; }
+.flowmap .node rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+.flowmap .node.used rect { stroke: var(--accent); }
+.flowmap .node.warn rect { stroke: var(--warn); } .flowmap .node.fail rect { stroke: var(--fail); }
+.flowmap .node.hot rect { fill: color-mix(in srgb, var(--accent) 22%, var(--panel)); animation: glow 1.2s ease-in-out infinite alternate; }
+.flowmap .node.hot.fail rect { fill: color-mix(in srgb, var(--fail) 22%, var(--panel)); }
+@keyframes glow { from { stroke-width: 1.5; } to { stroke-width: 4; } }
+.flowmap .node .name { font-weight: 700; font-size: 13px; fill: currentColor; }
+.flowmap .node .cnt { font-size: 11px; fill: var(--muted); }
+.flowmap .edge { stroke: var(--line); stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+.flowmap .edge.hot { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 4; animation: dash .8s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -20; } }
+.flowmap .last { font-size: 12px; color: var(--muted); margin-top: 4px; min-height: 1.4em; }
 footer { color: var(--muted); font-size: 12px; text-align: center; padding: 0 16px 20px; }
 </style>
 </head>
@@ -105,6 +135,19 @@ footer { color: var(--muted); font-size: 12px; text-align: center; padding: 0 16
       <h2>Knowledge</h2>
       <div id="knowledge"></div>
     </article>
+  </section>
+  <section class="card flowmap">
+    <h2>Flow map · data going through the gates and lanes<span class="live" title="live"></span></h2>
+    <svg id="flowmap" role="img" aria-label="The Inbox, gates G1 to G4 and the three lanes"></svg>
+    <div class="last" id="flowmap-last"></div>
+    <div class="sub">A gate or lane glows while a flow goes through it (the last 20 seconds); the number is its steps in the
+      last 24 hours, amber or red when some warned or failed. Hover a box for its last step.</div>
+  </section>
+  <section class="card">
+    <h2>Thinking · how each flow was processed, step by step<span class="live" title="live"></span></h2>
+    <ul class="think" id="thinking"></ul>
+    <div class="sub" style="margin-top:6px">Every brain command, by you or an agent, adds its steps here as it finishes.
+      Watch one live in a terminal with <code>brain --think …</code>, or replay with <code>brain thinking</code>.</div>
   </section>
   <section class="card">
     <h2>Turns</h2>
@@ -242,6 +285,88 @@ function render(d) {
   document.title = `Brain · ${d.label}`;
 }
 
+const MARK = { ok: "▸", info: "·", warn: "!", fail: "✗" };
+const seenRuns = new Set();
+let firstThink = true;
+function renderThinking(feed) {
+  const ul = $("thinking"), open = new Set([...ul.querySelectorAll("details[open]")].map((d) => d.dataset.run));
+  ul.replaceChildren();
+  if (!feed.runs.length) ul.append(el("li", { class: "empty" }, "No flow recorded yet. Run any brain command."));
+  feed.runs.forEach((r, i) => {
+    const status = r.status === "fail" ? "fail" : (r.status === "warn" ? "warn" : "ok");
+    const sum = el("summary", {}, el("span", { class: status }, status === "ok" ? "✓" : (status === "warn" ? "!" : "✗")),
+      el("span", { class: "t" }, (r.at || "").replace("T", " ")), el("code", {}, r.flow),
+      el("span", { class: "d" }, `${r.actor} · ${r.ms} ms`), el("span", { class: "o", title: r.outcome || "" }, r.outcome || ""));
+    const ol = el("ol", {});
+    for (const s of r.steps || []) {
+      ol.append(el("li", {}, el("span", { class: s.status }, `${MARK[s.status] || "·"} `), el("strong", {}, s.title),
+        s.detail ? el("span", { class: "d" }, ` — ${s.detail}`) : "",
+        s.gate || s.lane ? el("code", { style: "margin-left:6px" }, [s.gate, s.lane].filter(Boolean).join(" · ")) : ""));
+    }
+    const det = el("details", { "data-run": r.run }, sum, ol);
+    if (open.has(r.run) || (i === 0 && (firstThink || !seenRuns.has(r.run)))) det.open = true;
+    const li = el("li", { class: !firstThink && !seenRuns.has(r.run) ? "new" : "" }, det);
+    ul.append(li);
+  });
+  feed.runs.forEach((r) => seenRuns.add(r.run));
+  firstThink = false;
+}
+// The flow of docs/flow.md: the Inbox, gate G1, the knowledge lane's gates G2–G4, and the three lanes.
+const NODES = {
+  inbox: { x: 20, y: 110, label: "Inbox" }, G1: { x: 170, y: 20, label: "G1 · intake" },
+  G2: { x: 320, y: 20, label: "G2 · literature" }, G3: { x: 470, y: 20, label: "G3 · permanent" },
+  G4: { x: 620, y: 20, label: "G4 · flashcard" },
+  knowledge: { x: 320, y: 110, w: 430, label: "Knowledge lane" },
+  action: { x: 170, y: 200, label: "Action lane" }, files: { x: 20, y: 200, label: "Files & code lane" },
+};
+const EDGES = [["inbox", "G1"], ["G1", "G2"], ["G2", "G3"], ["G3", "G4"], ["inbox", "knowledge"],
+  ["G2", "knowledge"], ["G3", "knowledge"], ["G4", "knowledge"], ["inbox", "action"], ["inbox", "files"]];
+const NW = 130, NH = 46, HOT_S = 20;
+const wOf = (p) => p.w || NW;
+function edgePath(A, B) {
+  if (B.x >= A.x + wOf(A)) {            // to the right: right side to left side
+    const sx = A.x + wOf(A), sy = A.y + NH / 2, ex = B.x, ey = B.y + NH / 2, mx = (sx + ex) / 2;
+    return sy === ey ? `M${sx},${sy} L${ex},${ey}` : `M${sx},${sy} C${mx},${sy} ${mx},${ey} ${ex},${ey}`;
+  }
+  const x = A.x + wOf(A) / 2;           // below: straight down into the box underneath
+  return `M${x},${A.y + NH} L${x},${B.y}`;
+}
+function renderMap(map) {
+  const svg = $("flowmap"); svg.replaceChildren();
+  svg.setAttribute("viewBox", "0 0 770 260");
+  const defs = svgEl("defs", {}), mk = svgEl("marker", { id: "arrow", viewBox: "0 0 10 10", refX: 9, refY: 5,
+    markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
+  mk.append(svgEl("path", { d: "M0,0 L10,5 L0,10 z", fill: css("--muted") })); defs.append(mk); svg.append(defs);
+  const n = (map && map.nodes) || {};
+  const hot = (k) => n[k] && n[k].age_s != null && n[k].age_s <= HOT_S;
+  for (const [a, b] of EDGES) {
+    svg.append(svgEl("path", { d: edgePath(NODES[a], NODES[b]), class: `edge${hot(a) && hot(b) ? " hot" : ""}` }));
+  }
+  let newest = null;
+  for (const [k, pos] of Object.entries(NODES)) {
+    const s = n[k] || { steps: 0, warn: 0, fail: 0, age_s: null, last: "" };
+    const cls = ["node", s.steps ? "used" : "", s.fail ? "fail" : (s.warn ? "warn" : ""), hot(k) ? "hot" : ""].join(" ");
+    const g = svgEl("g", { class: cls, transform: `translate(${pos.x},${pos.y})` });
+    const t = svgEl("title", {});
+    t.textContent = s.last ? `${pos.label}: last step (${s.last_flow}) ${s.last}` : `${pos.label}: nothing yet`;
+    g.append(t, svgEl("rect", { width: wOf(pos), height: NH, rx: 8 }));
+    const name = svgEl("text", { x: 10, y: 19, class: "name" }); name.textContent = pos.label;
+    const cnt = svgEl("text", { x: 10, y: 36, class: "cnt" });
+    cnt.textContent = `${s.steps} step${s.steps === 1 ? "" : "s"} · 24h` + (s.fail ? ` · ${s.fail} failed` : (s.warn ? ` · ${s.warn} warned` : ""));
+    g.append(name, cnt); svg.append(g);
+    if (s.age_s != null && (!newest || s.age_s < newest.age_s)) newest = { ...s, label: pos.label };
+  }
+  $("flowmap-last").textContent = newest
+    ? `Last: ${newest.label} · ${newest.last_flow} · ${newest.last} · ${newest.age_s}s ago` : "No flow has gone through a gate or lane yet.";
+}
+
+async function loadThinking() {
+  try {
+    const r = await fetch(`/api/thinking?brain=${encodeURIComponent($("brain").value)}`, { cache: "no-store" });
+    if (r.ok) { const feed = await r.json(); renderMap(feed.map); renderThinking(feed); }
+  } catch (e) { /* the main banner already says when the server is gone */ }
+}
+
 async function load() {
   try {
     const r = await fetch(`/api/state?brain=${encodeURIComponent($("brain").value)}`, { cache: "no-store" });
@@ -258,10 +383,12 @@ const sel = $("brain");
 for (const b of BOOT.brains) sel.append(el("option", { value: b.slug }, b.label));
 const saved = store.get("brain-dashboard.brain");
 if (saved && BOOT.brains.some((b) => b.slug === saved)) sel.value = saved;
-sel.addEventListener("change", () => { store.set("brain-dashboard.brain", sel.value); load(); });
+sel.addEventListener("change", () => { store.set("brain-dashboard.brain", sel.value); seenRuns.clear(); firstThink = true; load(); loadThinking(); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", load);
 load();
+loadThinking();
 setInterval(load, Math.max(5, BOOT.refresh_s) * 1000);
+setInterval(loadThinking, 2000);   // the thinking log is small: follow it live
 </script>
 </body>
 </html>

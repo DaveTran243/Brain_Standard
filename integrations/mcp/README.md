@@ -1,32 +1,40 @@
 # The brain as an MCP server
 
-`brain_mcp.py` gives any platform that speaks the Model Context Protocol the brain's shared agent tools, over stdio, with nothing to install but Python 3.10 or newer. Design and the full platform list: [docs/integrations.md](../../docs/integrations.md).
+`brain_mcp.py` gives any platform that speaks the Model Context Protocol the brain's shared agent tools, over stdio, with nothing to install but Python 3.11 or newer. Design and the full platform list: [docs/integrations.md](../../docs/integrations.md).
 
 ```bash
 python integrations/mcp/brain_mcp.py                          # the brain at the repository root
 python integrations/mcp/brain_mcp.py --root path/to/brain      # a brain elsewhere (its own brain.toml)
-python integrations/mcp/brain_mcp.py --read-only              # only the tools a level-suggest run may use
+python integrations/mcp/brain_mcp.py --read-only              # the suggest level: NOT read-only, see below
 ```
 
-| Tool | Mode | What it does |
-| --- | --- | --- |
-| `brain_recall` | readonly | what the knowledge graph holds about a question, with source and trust per fact |
-| `brain_read` | readonly | one note by its vault path, numbered lines; paths outside the vault are refused (see [docs/mcp-security.md](../../docs/mcp-security.md)) |
-| `brain_cite_check` | readonly | check the `path:line` citations, and their quotes, in an answer |
-| `brain_search` | readonly | the owner's notes by keyword (BM25, with or without diacritics): at most 8 sections with path:line, lane, grade, UNVERIFIED and EXPIRED, or "Not found" |
-| `brain_remember` | safe | fold a turn into the graph: the owner's message verbatim + a one-line summary |
-| `brain_capture` | safe | the owner's words, verbatim, to the Inbox |
-| `brain_submit` | readonly | facts the agent looked up, through gate G1 with a source record |
-| `brain_check` | readonly | `brain check` |
-| `brain_suggest` | readonly | gaps the graph sees (suggestions only) |
-| `brain_turn` | safe | close a turn |
-| `brain_weekly` | readonly | Weekly Review metrics, not saved |
-| `brain_assigned` | readonly | tasks the owner assigned to the assistant, by level |
-| `brain_report` | readonly | report an assigned task done; the result goes to the Inbox |
+`--read-only` is the **suggest level** and keeps its old name so that registered configurations keep working. It lists the read tools and the two tools a level-suggest run may call that do write: `brain_submit` (Inbox, `inbox_agent`) and `brain_report` (Next Actions, Inbox). The `writes` column below says which tools change the brain; a client's `readOnlyHint` is true exactly for the tools marked "no". Tools whose output can hold text from a note (`brain_recall`, `brain_search`, `brain_read`, `brain_where`, `brain_check`, `brain_weekly`) return it inside a `<brain-data>` frame, also when the command failed; an `[exit code n]` line before the frame is the tool's own.
+
+| Tool | Mode | `writes` | What it does |
+| --- | --- | --- | --- |
+| `brain_recall` | readonly | no | what the knowledge graph holds about a question, with source and trust per fact |
+| `brain_where` | readonly | no | where something lives on the platform root, from the platform map (`[drive]`) |
+| `brain_map_update` | safe | yes | add files saved on the platform root to the map |
+| `brain_read` | readonly | no | one note by its vault path, numbered lines; paths outside the vault are refused (see [docs/mcp-security.md](../../docs/mcp-security.md)) |
+| `brain_cite_check` | readonly | no | check the `path:line` citations, and their quotes, in an answer |
+| `brain_search` | readonly | no | the owner's notes by keyword (BM25, with or without diacritics): at most 8 sections with path:line, lane, grade, UNVERIFIED and EXPIRED, or "Not found" |
+| `brain_remember` | safe | yes | fold a turn into the graph: the owner's message verbatim + a one-line summary |
+| `brain_capture` | safe | yes | the owner's words, verbatim, to the Inbox |
+| `brain_submit` | readonly | **yes** | facts the agent looked up, through gate G1 with a source record; a `file` must be inside the brain |
+| `brain_check` | readonly | no | `brain check` |
+| `brain_suggest` | readonly | no | gaps the graph sees (suggestions only) |
+| `brain_turn` | safe | yes | close a turn |
+| `brain_weekly` | readonly | no | Weekly Review metrics, not saved |
+| `brain_assigned` | readonly | no | tasks the owner assigned to the assistant, by level |
+| `brain_report` | readonly | **yes** | report an assigned task done, by `id` (stays right when the list changes) or `number`; the result goes to the Inbox. Refused when two open tasks share the id |
 
 There is no tool to assign work, add a label or edit a list file. Every call runs the CLI with `BRAIN_ACTOR=agent`.
 
 The server sends `instructions` at `initialize` (recall first, capture the owner's words verbatim, submit facts through G1, remember and close the turn), so clients that pass server instructions to the model get the protocol without any other setup.
+
+## The brain's thinking
+
+Every tool result has the command's output as its first content part and, unless the server runs with `--no-think` or the brain sets `[thinking] agents = false`, a second part `<brain-thinking>`: the steps the brain went through (gate G1 and its reason, the rules a check ran, the graph walk…). When the client sends a `progressToken` with `tools/call`, each step also arrives live as a `notifications/progress` message. See [docs/thinking.md](../../docs/thinking.md).
 
 ## Client configuration
 
@@ -56,7 +64,6 @@ Replace `/path/to/brain` with the repository path, and `python` with `python3` o
 | Hermes Agent | `~/.hermes/config.yaml`, see below | then `/reload-mcp` |
 | Goose | `goose configure` → Add Extension → Command-line Extension, command `python …/brain_mcp.py` | |
 | OpenClaw | `openclaw mcp add`, or the MCP section of `openclaw.json` | |
-| Javis OS | prefer the plugin in `integrations/javis/`: its hook also guards Javis's own file tools | the MCP hub works too |
 
 Codex CLI:
 

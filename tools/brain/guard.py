@@ -1,4 +1,4 @@
-"""Write guard shared by the Claude Code hook and every agent integration (MCP clients, the Javis OS plugin…).
+"""Write guard shared by the Claude Code hook and every agent integration (MCP clients and any future adapter).
 
 It stops an AI from writing where only the owner, or only a brain command, may write:
 protected folders (permanent notes, agent items), templates and logs, and adding or raising

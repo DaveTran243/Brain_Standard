@@ -2,7 +2,7 @@
 
 Everything goes into one Inbox, through two questions, then into exactly one of three lanes. The lanes exchange items only through 7 named links; there are no shortcuts.
 
-Since 3.0 an assistant sits at both ends of the flow (since 4.2 any agent platform: Javis OS, OpenClaw, Hermes Agent, a Claude…; see [integrations.md](integrations.md)): it **captures** at the start and **follows up** at the end. The middle, the two questions and the choice of lane, stays yours. See [the assistant loop](#the-assistant-loop).
+Since 3.0 an assistant sits at both ends of the flow (since 4.2 any agent platform: OpenClaw, Hermes Agent, a Claude…; see [integrations.md](integrations.md)): it **captures** at the start and **follows up** at the end. The middle, the two questions and the choice of lane, stays yours. See [the assistant loop](#the-assistant-loop).
 
 ```text
 assistant CAPTURES ──► Inbox ──► you CLARIFY ──► destination ──► assistant FOLLOWS UP ──► result back to Inbox
@@ -68,7 +68,7 @@ Rules of each lane: [lanes.md](lanes.md).
 
 ## The assistant loop
 
-The assistant is an operator that runs on top of the brain, for example [Javis OS](../integrations/javis/README.md) or any MCP client ([integrations.md](integrations.md)). It has no knowledge memory of its own: everything it knows lives in the brain, and it reads the brain's knowledge graph before it answers ([knowledge-graph.md](knowledge-graph.md)).
+The assistant is an operator that runs on top of the brain, for example any MCP client ([integrations.md](integrations.md)) or Claude Code with its hooks. It has no knowledge memory of its own: everything it knows lives in the brain, and it reads the brain's knowledge graph before it answers ([knowledge-graph.md](knowledge-graph.md)).
 
 | Step | Who | Does | Command |
 | --- | --- | --- | --- |
@@ -76,15 +76,17 @@ The assistant is an operator that runs on top of the brain, for example [Javis O
 | 2 · Clarify | You | Answer the two questions and pick a lane. The assistant may only suggest a destination | |
 | 3 · Assign | You | Label the next actions the assistant may do, with a level | `brain assign "…" <level>` |
 | 4 · Follow up | Assistant | Takes tasks whose level is no higher than the level of the current run, does them, puts the result in the repository or on the board | `brain assigned --level <level>` |
-| 5 · Report | Assistant | Checks the task off; one result line goes to the Inbox | `brain report <n> "…"` |
+| 5 · Report | Assistant | Checks the task off; one result line goes to the Inbox | `brain report <id or n> "…"` |
 
 The result comes back to step 2, so nothing reaches a lane without passing through your hands.
 
-**The label.** On a next action, as `@agent:<level>` (`@javis:` until 4.0) with the date it was assigned. `brain assign` adds both:
+**The label.** On a next action, as `@agent:<level>` (a brain older than 4.0 used another label, which `brain migrate` renames) with the date it was assigned and a short id. `brain assign` adds all three:
 
 ```text
-- [ ] Draft an email to the accountant · @computer · ~20' · @agent:auto · assigned 2026-10-21
+- [ ] Draft an email to the accountant · @computer · ~20' · @agent:auto · assigned 2026-10-21 · id:t3fa9
 ```
+
+The id stays the same when other lines are added, removed or reordered, so `brain report t3fa9 "…"` always means this task. The position `brain assigned` prints works too, as before. If two open tasks ever carry the same id (a hand edit), `brain report` refuses and writes nothing until you make the ids different; `brain check` lists them as AS-03.
 
 | Level | The assistant may | Example |
 | --- | --- | --- |
@@ -94,7 +96,7 @@ The result comes back to step 2, so nothing reaches a lane without passing throu
 
 **Rules of the loop.**
 
-1. Only you assign tasks. The assistant never adds or raises a label; the plugin and the hook block it.
+1. Only you assign tasks. The assistant never adds or raises a label: the CLI refuses `brain assign` to an agent, and the Claude Code write guard (`integrations/claude-code/`) blocks an edit that adds a label.
 2. At every level, the assistant never writes a permanent note, deletes data, skips G1, or closes or stops a project.
 3. A task still open after `assistant.stale_after_days` (default 7) raises a warning in `brain check`. A label without a valid level is an error.
 4. The Weekly Review counts assigned tasks that are open, done this week and stale.

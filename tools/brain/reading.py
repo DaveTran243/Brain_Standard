@@ -47,8 +47,11 @@ def safe_path(brain: Brain, rel: str) -> Path:
         raise Refused(f"Refused: {rel} climbs out of its folder. Only notes inside the vault can be read.")
     if not raw.lower().endswith(".md"):
         raise Refused(f"Refused: {rel} is not a Markdown note. Only .md notes in the vault can be read.")
-    vault = brain.vault.resolve()
-    p = (brain.vault / raw).resolve()
+    try:
+        vault = brain.vault.resolve()
+        p = (brain.vault / raw).resolve()
+    except (RuntimeError, OSError):   # a link loop: RuntimeError before Python 3.13
+        raise Refused(f"Refused: {rel} goes through a link that leads nowhere.") from None
     if not p.is_relative_to(vault):
         raise Refused(f"Refused: {rel} leads outside the vault through a link.")
     if not p.is_file():

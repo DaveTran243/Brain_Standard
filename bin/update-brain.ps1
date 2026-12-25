@@ -8,9 +8,9 @@
     brain.toml, and with -Tests rolls everything back if the standard's tests fail on this machine.
 
 .EXAMPLE
-    .\bin\update-brain.ps1 -Brain D:\Brain_dave\Coding\second-brain -DryRun
-    .\bin\update-brain.ps1 -Brain D:\Brain_dave\Coding\second-brain -Tests -Commit -Mcp claude-desktop,claude-code
-    .\bin\update-brain.ps1 -Brain D:\Brain_dave\Coding\second-brain -RegisterTask -Day Sunday -At 20:00
+    .\bin\update-brain.ps1 -Brain D:\path\to\my-brain -DryRun
+    .\bin\update-brain.ps1 -Brain D:\path\to\my-brain -Tests -Commit -Mcp claude-desktop,claude-code
+    .\bin\update-brain.ps1 -Brain D:\path\to\my-brain -RegisterTask -Day Sunday -At 20:00
 #>
 [CmdletBinding()]
 param(

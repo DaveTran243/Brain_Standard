@@ -1,8 +1,8 @@
-# Brain_Standard · Brain 4.4
+# Brain_Standard · Brain 4.5
 
 A second brain you own: Markdown files in a git repository, a set of rules so everything has its place, and one rule set so any AI can work with it.
 
-**Version 4.4.0** · 15/11/2026 · [Change log](CHANGELOG.md) · [Architecture (DAB 4.2)](docs/architecture.md) · [Glossary](docs/glossary.md) · [version 2.2.1](archive/2.2.1/README.md)
+**Version 4.5.0** · 29/11/2026 · [Change log](CHANGELOG.md) · [Architecture (DAB)](docs/architecture.md) · [Glossary](docs/glossary.md) · [version 2.2.1](archive/2.2.1/README.md)
 
 **Coming next (unreleased):** the **script library**: every script an AI generates is saved on your disk, filed by topic as Johnny Decimal `52.xx`, and written once per operating system (Linux, Red Hat, macOS, Windows), with a manifest and a sha256 log; a Claude Code hook and the MCP tool `brain_script_save` capture them, `brain check` enforces it, and the scripts enter the knowledge graph as a small code graph ([docs/script-library.md](docs/script-library.md), research: [docs/research/code-knowledge-graphs.md](docs/research/code-knowledge-graphs.md)).
 
@@ -10,7 +10,7 @@ A second brain you own: Markdown files in a git repository, a set of rules so ev
 
 **New in 4.3:** the **platform root**: a brain may name one disk or folder that holds its whole platform and keep a map of every folder and file there, which agents read before they open anything (`brain where`) and update after they write ([docs/platform-map.md](docs/platform-map.md)). Off by default; no migration.
 
-**New in 4.2:** a **knowledge graph** of the vault that agents read before answering and update after each turn ([docs/knowledge-graph.md](docs/knowledge-graph.md)), and a **platform-neutral assistant**: one set of agent tools served to any platform through an MCP server, with Javis OS as one integration among many ([docs/integrations.md](docs/integrations.md)). Design suggestions are vetted before they are adopted ([docs/design-suggestions.md](docs/design-suggestions.md)). Upgrading: `brain migrate`, then `brain kg build`.
+**New in 4.2:** a **knowledge graph** of the vault that agents read before answering and update after each turn ([docs/knowledge-graph.md](docs/knowledge-graph.md)), and a **platform-neutral assistant**: one set of agent tools served to any platform through an MCP server, with no platform singled out ([docs/integrations.md](docs/integrations.md)). Design suggestions are vetted before they are adopted ([docs/design-suggestions.md](docs/design-suggestions.md)). Upgrading: `brain migrate`, then `brain kg build`.
 
 **New in 4.0:** everything is in English, the CLI is a package of small reusable modules, and every parameter lives in a configuration file. See [docs/migration.md](docs/migration.md).
 
@@ -60,9 +60,9 @@ The brain has one shared rule block you can paste into any AI. From then on, the
 | 1 · Chat | Answer and suggest; you copy into the brain | Claude, ChatGPT, Gemini, local models |
 | 2 · Chat with documents | Answer from the notes you give it | Claude or ChatGPT Projects, Gemini Gems |
 | 3 · Agent in the repository | Read and write files, run `brain` commands itself | Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot |
-| 4 · Agent with the brain's tools | Call `brain_recall`, `brain_capture`, `brain_submit`, `brain_remember`… from anywhere, through the MCP server | Claude Desktop, Codex, Gemini CLI, Cursor, Kiro, OpenClaw, Hermes Agent, Javis OS, Goose… |
+| 4 · Agent with the brain's tools | Call `brain_recall`, `brain_capture`, `brain_submit`, `brain_remember`… from anywhere, through the MCP server | Claude Desktop, Codex, Gemini CLI, Cursor, Kiro, OpenClaw, Hermes Agent, Goose… |
 
-Setup per platform, sample workflows and prompts: [docs/using-with-ai.md](docs/using-with-ai.md). Every agent and automation platform, and how each one reaches the brain: [docs/integrations.md](docs/integrations.md). Adapters: [integrations/mcp/](integrations/mcp/README.md) (any MCP client), [integrations/claude-code/](integrations/claude-code/README.md) (hooks), [integrations/javis/](integrations/javis/README.md) (Javis OS).
+Setup per platform, sample workflows and prompts: [docs/using-with-ai.md](docs/using-with-ai.md). Every agent and automation platform, and how each one reaches the brain: [docs/integrations.md](docs/integrations.md). Adapters: [integrations/mcp/](integrations/mcp/README.md) (any MCP client), [integrations/claude-code/](integrations/claude-code/README.md) (hooks).
 
 ## The flow
 
@@ -99,8 +99,9 @@ The three lanes exchange items through 7 links, I1–I7, described in [docs/flow
 | `docs/lanes.md` | Rules, metrics and warning signs for each lane |
 | `docs/trust-gates.md` | Gates G1–G4, Admiralty grades, the source record, the 10 research steps |
 | `docs/execution-layer.md` | The execution layer: boards, milestones, owners |
-| `docs/architecture.md` | DAB 4.2, the system architecture in arc42 form: modules, runtime, the assistant loop, the knowledge graph, decisions, risks, the retrieval layer design |
+| `docs/architecture.md` | The DAB, the system architecture in arc42 form: modules, runtime, the assistant loop, the knowledge graph, decisions, risks, the retrieval layer design |
 | `docs/knowledge-graph.md` | The knowledge graph: read before a turn, remembered after, trust on every fact |
+| `docs/thinking.md` | Thinking: every flow shows its processing steps, in the terminal, to any AI through its tools, and live on the dashboard |
 | `docs/script-library.md` | The script library: every AI-generated script kept by topic, one file per OS, rules S1–S4 and SC codes |
 | `docs/research/code-knowledge-graphs.md` | Survey: knowledge graphs for code (SCIP, Kythe, Glean, CPG, CodeQL, GraphGen4Code, CodexGraph, RepoGraph, LocAgent) compared with the brain's script graph |
 | `docs/dashboard.md` | `brain dashboard`: a read-only page on 127.0.0.1 with the brain's four golden signals, the rules broken with the command that fixes each, projects, activity, knowledge |
@@ -112,10 +113,10 @@ The three lanes exchange items through 7 links, I1–I7, described in [docs/flow
 | `vault/` | Folder layout and templates to start a new brain |
 | `vault/AGENTS.md` | Rules for agents working in the repository |
 | `brain.toml` | The brain's own settings; only what differs from the defaults |
-| `tools/brain/` | The `brain` package: `config`, `notes`, `gates`, `intake`, `checks`, `metrics`, `assistant`, `guard`, `kgcore`, `kg`, `agent_tools`, `migrate`, `cli` |
+| `tools/brain/` | The `brain` package: `config`, `notes`, `gates`, `intake`, `checks`, `metrics`, `assistant`, `guard`, `kgcore`, `kg`, `agent_tools`, `thinking`, `migrate`, `cli` |
 | `tools/brain/defaults.toml` | Every parameter with its default value |
 | `bin/brain`, `bin/brain.cmd` | Run the CLI without installing anything |
-| `integrations/` | One thin adapter per platform: `mcp/` (MCP server for any client), `claude-code/` (hooks and write guard), `javis/` (Javis OS plugin and setup guide) |
+| `integrations/` | One thin adapter per platform: `mcp/` (MCP server for any client), `claude-code/` (hooks and write guard) |
 | `tests/` | Tests for the CLI, the knowledge graph, the integrations and the migration |
 | `Dockerfile`, `.dockerignore` | The image that runs the CLI without installing Python; it holds only `tools/brain/` |
 | `.github/workflows/` | CI on every push and pull request; publishing on a `vX.Y.Z` tag. Both run only in Brain_Standard itself, never in a brain made from it |
@@ -143,7 +144,7 @@ docker run --rm -v "$PWD:/brain" dfat243/brain_standard check
 docker run --rm -v "$PWD:/brain" --user "$(id -u):$(id -g)" dfat243/brain_standard capture "Read chapter 5 of DDIA"
 ```
 
-The image runs as an unprivileged user (uid 10001), not root. On Linux pass `--user` for any command that writes, so new files are owned by you; Docker Desktop on Windows and macOS doesn't need it (in PowerShell write `${PWD}`). The image holds only `tools/brain/`, never a vault. Tags follow the versions: `4.0.1`, `4.0`, `latest`.
+The image runs as an unprivileged user (uid 10001), not root. On Linux pass `--user` for any command that writes, so new files are owned by you; Docker Desktop on Windows and macOS doesn't need it (in PowerShell write `${PWD}`). The image holds only `tools/brain/`, never a vault. Tags follow the versions: version x.y.z is published as `x.y.z`, `x.y` and `latest` (for 4.5.0: `4.5.0`, `4.5`, `latest`).
 
 ## Commands
 
@@ -163,10 +164,12 @@ The image runs as an unprivileged user (uid 10001), not root. On Linux pass `--u
 | `brain eval [--k n] [--compare] [--json]` | Measure search on your own questions in `vault/_eval/questions.md`: recall@k and MRR. `--compare` also measures the optional recency and link signals. |
 | `brain read <path> [--from n] [--lines n]` | Read one note with numbered lines, to cite as `path:line`. Never outside the vault. |
 | `brain cite-check [file] [--text "…"]` | Check every `path:line` citation in an answer: the note, the line, and any quote after it. |
+| `brain --think <command>` | Show each processing step of the command as the brain works: what it decided and why. See [docs/thinking.md](docs/thinking.md). |
+| `brain thinking [--last n] [--flow …] [--gate G1–G4] [--lane …] [--follow]` | Replay how recent flows were processed, step by step, by you or an agent; only those through one gate or lane. |
 | `brain script add <file> \| save \| list \| topics \| sync \| move \| graph` | The script library: save a script by topic and OS, see OS coverage, record hand edits ([docs/script-library.md](docs/script-library.md)). |
 | `brain hook prompt\|stop` | Turn hooks for Claude Code: read the graph before, remember after. |
 | `bin/update-brain.ps1` · `bin/update_brain.py` | Update your brain from the standard, run its tests on your machine (rolled back if they fail), check, index, connect Claude Desktop and Claude Code, commit; `-RegisterTask` runs it weekly. See docs/getting-started.md, section 11. |
-| `brain migrate [--dry-run]` | Convert a 3.0 brain to the 4.0 names, and `@javis` labels to the 4.2 label, once. |
+| `brain migrate [--dry-run]` | Convert a 3.0 brain to the 4.0 names, and the assignment labels of older brains to the current label, once. |
 
 ## Configuration
 
@@ -174,7 +177,7 @@ Every parameter, from folder paths and thresholds to the assistant's name, label
 
 ```toml
 [brain]
-version = "4.4.0"
+version = "4.5.0"
 vault = "vault"
 
 [clarify]

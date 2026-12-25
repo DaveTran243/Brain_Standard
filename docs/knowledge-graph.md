@@ -165,7 +165,6 @@ The graph never raises trust: an LLM reading a `graded B2` note produces `graded
 | --- | --- | --- |
 | Claude Code in the brain repository | `brain hook prompt` (UserPromptSubmit) | `brain hook stop` (Stop); setup in `integrations/claude-code/` |
 | Any MCP client (`integrations/mcp/brain_mcp.py`) | `brain_recall` | `brain_remember` |
-| Javis OS plugin | `brain_recall` | `brain_remember` |
 | A person | `brain kg ask`, `brain kg stats`, `brain kg suggest`, `brain kg export` | `brain kg build`, `brain kg remember` |
 | A chat app without tools | the exported JSON or `kg ask` output attached as a document (by instruction) | none: the owner captures what matters |
 
@@ -212,7 +211,7 @@ Most triples today come from links and tags, because that owner's notes link by 
 
 | Phase | What | Status |
 | --- | --- | --- |
-| 1 | File graph in the vault, rules + optional LLM, hooks read and remember, MCP and Javis tools, suggestions, export | done in 4.2 |
+| 1 | File graph in the vault, rules + optional LLM, hooks read and remember, MCP tools, suggestions, export | done in 4.2 |
 | 2 | The retrieval layer (ADR-08, section 4.1 of the DAB) indexes `triples.jsonl` next to the notes in SQLite, and an HTTP `recall` endpoint serves it to workflow tools and remote MCP clients | with the retrieval layer |
 | 3 | Hybrid retrieval: embeddings of notes from a local model, merged with the graph neighbourhood; community detection and naming as in ai-knowledge-graph | later |
 | 4 | A graph view built from the JSON `brain kg export` writes (ai-knowledge-graph's viewer reads it today) | later |

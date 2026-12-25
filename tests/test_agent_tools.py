@@ -149,7 +149,8 @@ class McpCase(AgentToolsCase):
 class ReadOnlyHintTest(McpCase):
     """ADR-30 (TM-14): readOnlyHint follows what a tool really writes."""
 
-    WRITERS = {"brain_map_update", "brain_remember", "brain_capture", "brain_submit", "brain_turn", "brain_report"}
+    WRITERS = {"brain_map_update", "brain_remember", "brain_capture", "brain_submit", "brain_turn", "brain_report",
+               "brain_script_save"}
 
     def test_write_tools_have_no_read_only_hint(self):
         listed = self.listed()
@@ -182,7 +183,7 @@ class ReadOnlyHintTest(McpCase):
         self.assertEqual({n for n, t in listed.items() if not t["annotations"]["readOnlyHint"]},
                          {"brain_submit", "brain_report"})
         self.assertNotIn("brain_capture", listed)
-        self.assertEqual(len(listed), 11)
+        self.assertEqual(len(listed), 12)   # 11 + brain_scripts (ADR-21)
 
     def test_read_only_server_still_reads_and_cannot_capture(self):
         self.assertTrue(self.tool_call("brain_capture", {"text": "x"}, read_only=True)["isError"])

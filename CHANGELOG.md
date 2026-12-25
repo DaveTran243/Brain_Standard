@@ -50,6 +50,15 @@ Version 4.6.0, milestones M1 (new rules and task ids) and M2 (docs match the cod
 ### Changed
 - `drive.jd_entries()` reads the example headings from `[drive] jd_example_headings` (default `["format"]`, so nothing changes) and each entry now carries its `line`.
 
+### Added · the script library (ADR-21)
+- `tools/brain/scripts.py` and `brain script add | save | list | topics | sync | move | graph`: every script an AI generates is saved in `vault/Code/52 Scripts/` (`[paths] scripts`), one topic per Johnny Decimal ID (its JDex line written first), one file per operating system `<name>.<os>.<ext>` for `linux`, `rhel`, `macos` and `windows` (or `any`), and a manifest `<name>.md` with purpose, generated_by, generated_on, the owner's request, `not_applicable` and the Variants table. Topic from `--topic` or keywords (`52.99 unsorted` otherwise); OS from the extension and the commands used.
+- `vault/_log/scripts.md`: every variant added, replaced or changed, with its sha256.
+- `brain check` rules SC-01 to SC-08: no manifest, bad name or nesting, a required OS without a variant or reason, a topic without its JDex line, a file changed without a record, no purpose or shebang, a command its OS lacks by default (`[scripts.os.<os>] avoid`), still unsorted.
+- `brain hook script`: a Claude Code `PostToolUse` hook that files every script the agent writes, anywhere, and tells it which variants are still missing.
+- MCP tools `brain_script_save` (safe) and `brain_scripts` (readonly); the MCP instructions and `vault/AGENTS.md` (section "Scripts") ask every agent to save each script, one variant per OS.
+- The code graph: `kg` reads every script as a document of kind `script` (in topic, purpose, runs on, calls on <os>, imports, not for), by rules, with trust `system`.
+- `[scripts]` in `defaults.toml` (topics with keywords, OS tables with extensions, `avoid` and `detect` lists); `docs/script-library.md`; `docs/research/code-knowledge-graphs.md`, a survey of knowledge graphs for code compared with the brain's; `tests/test_scripts.py`.
+
 ## 4.5.0 · 29/11/2026
 
 Search (milestones M1 and M2 of the search round), one command to update a brain from the standard, and a hardened release. Minor version: mechanisms are added, the flow is unchanged; nothing to migrate.

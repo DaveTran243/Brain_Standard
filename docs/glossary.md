@@ -64,6 +64,18 @@ Brain_Standard 4.0 uses English for every name in the system: commands, configur
 | Design suggestion | A proposed change to the design, vetted with V1–V8 before the owner decides ([design-suggestions.md](design-suggestions.md)) |
 | KG-01 | Warning: the knowledge graph is missing or lags the vault |
 
+## Script library (ADR-21)
+
+| Term | Meaning |
+| --- | --- |
+| Script library | Category 52 Scripts in the files and code lane: every AI-generated script, by topic, one file per OS ([script-library.md](script-library.md)) |
+| Topic | One Johnny Decimal ID in category 52, such as `52.02 network`; `52.99 unsorted` is the fallback |
+| Variant | One file of a script for one operating system: `<name>.<os>.<ext>`; `any` covers every OS |
+| OS key | `linux` (Debian, Ubuntu, generic), `rhel` (Red Hat family), `macos`, `windows` (PowerShell); more in `[scripts.os]` |
+| Manifest | `<name>.md` beside the variants: purpose, generated_by, generated_on, prompt, not_applicable, tested, the Variants table |
+| Script log | `vault/_log/scripts.md`: every variant added or changed, with its sha256 |
+| Code graph | The scripts as knowledge-graph documents of kind `script`: topic, OS, commands called, imports ([research](research/code-knowledge-graphs.md)) |
+
 ## Commands
 
 | Command | Does | Up to 3.0 |
@@ -78,6 +90,7 @@ Brain_Standard 4.0 uses English for every name in the system: commands, configur
 | `brain report <id or n> "result" [--level L]` · `brain report --id=<id> "result"` | Mark an assigned task done and send the result to the Inbox. An id stays right when Next Actions changes; an id that starts with `-` needs `--id=` or `--`; two open tasks with the same id make it refuse | `brain xong <số> "…" [--muc M]` |
 | `brain migrate [--dry-run]` | Convert a 3.0 brain to 4.0 names | (new) |
 | `brain --think <command>` · `brain thinking [--last n] [--flow F] [--gate G] [--lane L] [--follow]` | Show each processing step of a flow as it runs, tagged with its gate and lane; replay the thinking log ([thinking.md](thinking.md)) | (new) |
+| `brain script add\|save\|list\|topics\|sync\|move\|graph` | The script library | (new) |
 
 Turn types: `task` (produced a task), `idea` (produced an idea or note), `file` (produced a file or code), `drop` (nothing kept). Up to 3.0: `viec`, `y`, `file`, `xoa`.
 
@@ -167,6 +180,7 @@ Capture channels: `hand` (typed or written, was `tay`), `voice` (was `noi`), `te
 | VD-02 · EX-04 (4.6) | (new) | `valid_until` or `due` that is not a date |
 | VR-01 (4.6) | (new) | `brain.toml` records another major version than the CLI |
 | VR-02 · CK-01 (4.6, `Note:` lines, not warnings) | (new) | `brain.toml` records another minor version · a rule is turned off or silenced in `[checks]` or by an empty `[drive] jd_index` |
+| SC-01 … SC-08 | (new) | Script library: no manifest · bad name or nesting · missing OS variant · topic without JDex line · not recorded · no purpose or shebang · command its OS lacks · still unsorted |
 
 ## Files and folders
 
